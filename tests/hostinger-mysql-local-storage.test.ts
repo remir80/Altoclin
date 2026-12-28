@@ -83,6 +83,17 @@ describe('Hostinger — MySQL + Armazenamento Local Criptografado', () => {
     assert.match(ddl, /`size_bytes` INT NOT NULL/);
     assert.match(ddl, /FOREIGN KEY \(`tenant_id`\) REFERENCES `clinics`\(`id`\) ON DELETE CASCADE/);
     assert.match(ddl, /ENGINE=InnoDB DEFAULT CHARSET=utf8mb4/);
+
+    const userRolesDdl = toMysqlCreateTable(
+      `CREATE TABLE IF NOT EXISTS user_roles (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        role TEXT NOT NULL,
+        UNIQUE(user_id, role)
+      )`,
+      new Map()
+    );
+    assert.match(userRolesDdl, /`role` VARCHAR\(191\) NOT NULL/);
   });
 
   it('armazena, lê e exclui arquivos criptografados com AES-256-GCM e bloqueia path traversal', async () => {

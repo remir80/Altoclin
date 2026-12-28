@@ -149,6 +149,18 @@ export function toMysqlCreateTable(stmt: string, indexedColsByTable: Map<string,
     .map((l) => l.trim().replace(/,$/, ''))
     .filter(Boolean);
 
+  // Inclui colunas usadas em constraints de tabela (UNIQUE/PRIMARY KEY/FOREIGN KEY)
+  // para evitar BLOB/TEXT sem tamanho de chave no MySQL/MariaDB.
+  const tableKeyCols = new Set<string>(indexedCols);
+  for (const line of rawLines) {
+    const keyMatch = line.match(/^(?:CONSTRAINT\s+\w+\s+)?(?:UNIQUE(?:\s+KEY)?|PRIMARY\s+KEY|FOREIGN\s+KEY)\s*(?:\w+\s*)?\(([^)]+)\)/i);
+    if (!keyMatch) continue;
+    for (const part of keyMatch[1].split(',')) {
+      const col = part.trim().split(/\s+/)[0].replace(/[`"]/g, '');
+      if (col) tableKeyCols.add(col);
+    }
+  }
+
   const colLines: string[] = [];
   const fkConstraints: string[] = [];
   let fkIdx = 0;
@@ -188,7 +200,7 @@ export function toMysqlCreateTable(stmt: string, indexedColsByTable: Map<string,
     }
 
     const isKeyCol =
-      /\b(PRIMARY\s+KEY|UNIQUE)\b/i.test(rest) || isFkCol || indexedCols.has(colName);
+      /\b(PRIMARY\s+KEY|UNIQUE)\b/i.test(rest) || isFkCol || tableKeyCols.has(colName);
     const defaultMatch = rest.match(/\bDEFAULT\s+'([^']*)'/i);
     const isBlobLike = /_(json|html|text|notes|summary|content|reason|description)$/i.test(colName);
 
