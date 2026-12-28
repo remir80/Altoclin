@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import type { ServerConfig, StorageDriver } from '../config/env.ts';
 import { decryptBuffer, deriveEncryptionKey, encryptBuffer } from './crypto.ts';
 
@@ -132,6 +134,70 @@ export class SupabaseStorageAdapter implements PrivateFileStorage {
 }
 
 /**
+ * Adaptador para armazenamento privado criptografado no disco local do servidor (ex.: Hostinger).
+ * Todos os arquivos clínicos, PDFs assinados e áudios temporários são criptografados com AES-256-GCM
+ * antes da gravação, fora de diretórios públicos e com proteção estrita contra path traversal.
+ */
+export class LocalStorageAdapter implements PrivateFileStorage {
+  readonly driver = 'local' as const;
+  private readonly baseDir: string;
+  private readonly encryptionKey: Buffer;
+
+  constructor(options: { baseDir: string; authSecret: string }) {
+    this.baseDir = path.resolve(options.baseDir);
+    this.encryptionKey = deriveEncryptionKey(options.authSecret, 'conectaclin-local-storage-v1');
+  }
+
+  private resolveSafePath(storageKey: string): string {
+    const normalized = storageKey.replace(/^\/+/, '');
+    if (!normalized || normalized.includes('\0')) {
+      throw new Error('Chave de armazenamento inválida.');
+    }
+    const resolved = path.resolve(this.baseDir, normalized);
+    if (!resolved.startsWith(this.baseDir + path.sep)) {
+      throw new Error('Chave de armazenamento fora do diretório privado permitido.');
+    }
+    return resolved;
+  }
+
+  async storeEncrypted(tenantId: string, originalName: string, content: Buffer): Promise<StoredFileMetadata> {
+    const safeTenant = tenantId.replace(/[^a-zA-Z0-9_-]/g, '_');
+    const storageKey = buildStorageKey(safeTenant, originalName);
+    const targetPath = this.resolveSafePath(storageKey);
+    const { iv, tag, encrypted } = encryptBuffer(content, this.encryptionKey);
+
+    await fs.mkdir(path.dirname(targetPath), { recursive: true, mode: 0o700 });
+    await fs.writeFile(targetPath, encrypted, { mode: 0o600 });
+
+    return {
+      storageKey,
+      iv,
+      tag,
+      sizeBytes: content.length,
+      driver: this.driver,
+    };
+  }
+
+  async readDecrypted(storageKey: string, ivHex: string, tagHex: string): Promise<Buffer> {
+    const targetPath = this.resolveSafePath(storageKey);
+    const encrypted = await fs.readFile(targetPath);
+    return decryptBuffer(encrypted, ivHex, tagHex, this.encryptionKey);
+  }
+
+  async deleteEncrypted(storageKey: string): Promise<void> {
+    const targetPath = this.resolveSafePath(storageKey);
+    try {
+      await fs.unlink(targetPath);
+    } catch (err: unknown) {
+      const code = (err as NodeJS.ErrnoException)?.code;
+      if (code !== 'ENOENT') {
+        throw err;
+      }
+    }
+  }
+}
+
+/**
  * Adaptador preparado para armazenamento privado S3-compatível.
  * Só é instanciado e validado quando STORAGE_DRIVER="s3".
  */
@@ -214,6 +280,16 @@ export function createStorageAdapter(config: ServerConfig): PrivateFileStorage {
       url: config.supabase.url,
       secretKey: config.supabase.secretKey,
       bucket: config.supabase.bucket,
+      authSecret: config.authSecret,
+    });
+  }
+
+  if (config.storageDriver === 'local') {
+    if (!config.localStorageDir) {
+      throw new Error('Diretório do armazenamento local ausente (STORAGE_LOCAL_DIR).');
+    }
+    return new LocalStorageAdapter({
+      baseDir: config.localStorageDir,
       authSecret: config.authSecret,
     });
   }

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
-export type DatabaseDriver = 'postgresql' | 'sqlite';
-export type StorageDriver = 'supabase' | 's3';
+export type DatabaseDriver = 'postgresql' | 'mysql' | 'sqlite';
+export type StorageDriver = 'supabase' | 'local' | 's3';
 
 export const SECURITY_DEFAULTS = {
   nodeEnv: 'development' as const,
@@ -9,6 +9,7 @@ export const SECURITY_DEFAULTS = {
   databaseDriver: 'postgresql' as DatabaseDriver,
   storageDriver: 'supabase' as StorageDriver,
   supabaseStorageBucket: 'conectaclin-private-docs',
+  localStorageDir: './storage/private-docs',
   sessionTtlHours: 12,
   extraordinaryTokenTtlMinutes: 15,
   emailVerificationTtlHours: 24,
@@ -63,7 +64,7 @@ const rawEnvSchema = z
     DATABASE_DRIVER: z
       .preprocess(
         (v) => (typeof v === 'string' && v.trim() ? v.trim().toLowerCase() : SECURITY_DEFAULTS.databaseDriver),
-        z.enum(['postgresql', 'sqlite'])
+        z.enum(['postgresql', 'mysql', 'sqlite'])
       ),
     DATABASE_URL: z.preprocess(optionalNonEmpty, z.string().optional()),
     SQLITE_DB_PATH: z.preprocess(optionalNonEmpty, z.string().optional()),
@@ -71,8 +72,9 @@ const rawEnvSchema = z
     STORAGE_DRIVER: z
       .preprocess(
         (v) => (typeof v === 'string' && v.trim() ? v.trim().toLowerCase() : SECURITY_DEFAULTS.storageDriver),
-        z.enum(['supabase', 's3'])
+        z.enum(['supabase', 'local', 's3'])
       ),
+    STORAGE_LOCAL_DIR: z.preprocess(optionalNonEmpty, z.string().optional()),
     SUPABASE_URL: z.preprocess(optionalNonEmpty, z.string().optional()),
     SUPABASE_SECRET_KEY: z.preprocess(optionalNonEmpty, z.string().optional()),
     SUPABASE_STORAGE_BUCKET: z.preprocess(
@@ -176,6 +178,20 @@ const rawEnvSchema = z
         });
       }
       // SQLITE_DB_PATH nunca é exigido quando DATABASE_DRIVER === 'postgresql'
+    } else if (env.DATABASE_DRIVER === 'mysql') {
+      if (!env.DATABASE_URL) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['DATABASE_URL'],
+          message: 'DATABASE_URL é obrigatória quando DATABASE_DRIVER=mysql (ex.: mysql://usuario:senha@host:3306/banco).',
+        });
+      } else if (!/^mysql2?:\/\//i.test(env.DATABASE_URL)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['DATABASE_URL'],
+          message: 'DATABASE_URL deve ser uma string de conexão MySQL válida (mysql://...).',
+        });
+      }
     }
 
     // 3. Validação condicional de armazenamento conforme STORAGE_DRIVER
@@ -244,6 +260,7 @@ export interface ServerConfig {
   databaseUrl?: string;
   sqliteDbPath?: string;
   storageDriver: StorageDriver;
+  localStorageDir?: string;
   supabase?: {
     url: string;
     secretKey: string;
@@ -314,10 +331,12 @@ export type ConfigValidationResult =
 export function parseServerConfig(rawEnv: Record<string, string | undefined> = process.env): ConfigValidationResult {
   const result = rawEnvSchema.safeParse(rawEnv);
 
-  const rawDbDriver =
-    rawEnv.DATABASE_DRIVER?.trim().toLowerCase() === 'sqlite' ? 'sqlite' : SECURITY_DEFAULTS.databaseDriver;
-  const rawStorageDriver =
-    rawEnv.STORAGE_DRIVER?.trim().toLowerCase() === 's3' ? 's3' : SECURITY_DEFAULTS.storageDriver;
+  const dbCandidate = rawEnv.DATABASE_DRIVER?.trim().toLowerCase();
+  const rawDbDriver: DatabaseDriver =
+    dbCandidate === 'sqlite' ? 'sqlite' : dbCandidate === 'mysql' ? 'mysql' : SECURITY_DEFAULTS.databaseDriver;
+  const storageCandidate = rawEnv.STORAGE_DRIVER?.trim().toLowerCase();
+  const rawStorageDriver: StorageDriver =
+    storageCandidate === 's3' ? 's3' : storageCandidate === 'local' ? 'local' : SECURITY_DEFAULTS.storageDriver;
 
   if (!result.success) {
     const issues: ConfigIssue[] = result.error.issues.map((issue) => ({
@@ -344,9 +363,12 @@ export function parseServerConfig(rawEnv: Record<string, string | undefined> = p
       port: d.PORT,
       appUrl: d.APP_URL,
       databaseDriver: d.DATABASE_DRIVER,
-      databaseUrl: d.DATABASE_DRIVER === 'postgresql' ? d.DATABASE_URL : undefined,
+      databaseUrl:
+        d.DATABASE_DRIVER === 'postgresql' || d.DATABASE_DRIVER === 'mysql' ? d.DATABASE_URL : undefined,
       sqliteDbPath: d.DATABASE_DRIVER === 'sqlite' ? d.SQLITE_DB_PATH || './data/conectaclin.db' : undefined,
       storageDriver: d.STORAGE_DRIVER,
+      localStorageDir:
+        d.STORAGE_DRIVER === 'local' ? d.STORAGE_LOCAL_DIR || SECURITY_DEFAULTS.localStorageDir : undefined,
       supabase:
         d.STORAGE_DRIVER === 'supabase'
           ? {

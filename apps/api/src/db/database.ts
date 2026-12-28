@@ -1,6 +1,7 @@
 import type { DatabaseSync as SqliteDatabaseSync, SQLInputValue } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
+import mysql from 'mysql2/promise';
 import pg from 'pg';
 import type { DatabaseDriver } from '../config/env.ts';
 
@@ -24,6 +25,10 @@ export interface AppDatabase extends AppDbClient {
 export type OpenDatabaseOptions =
   | {
       driver: 'postgresql';
+      databaseUrl: string;
+    }
+  | {
+      driver: 'mysql';
       databaseUrl: string;
     }
   | {
@@ -81,6 +86,135 @@ function shouldUseSslForPostgres(databaseUrl: string): boolean | { rejectUnautho
   } catch {
     return { rejectUnauthorized: false };
   }
+}
+
+export function toMysqlSql(sql: string): string {
+  let out = sql.trim();
+  out = out.replace(/^INSERT\s+OR\s+IGNORE\s+INTO\b/i, 'INSERT IGNORE INTO');
+  if (/ON\s+CONFLICT\s*\([^)]*\)\s*DO\s+NOTHING/i.test(out)) {
+    out = out.replace(/^INSERT\s+INTO\b/i, 'INSERT IGNORE INTO');
+    out = out.replace(/\s*ON\s+CONFLICT\s*\([^)]*\)\s*DO\s+NOTHING\s*;?\s*$/i, '');
+  } else if (/ON\s+CONFLICT\s*\([^)]*\)\s*DO\s+UPDATE\s+SET\b/i.test(out)) {
+    out = out.replace(
+      /\s*ON\s+CONFLICT\s*\([^)]*\)\s*DO\s+UPDATE\s+SET\b/i,
+      ' ON DUPLICATE KEY UPDATE'
+    );
+    out = out.replace(/\bEXCLUDED\.([a-zA-Z0-9_]+)/gi, 'VALUES($1)');
+  }
+  return out;
+}
+
+function parseMysqlConnectionOptions(databaseUrl: string): mysql.PoolOptions {
+  const parsed = new URL(databaseUrl);
+  const sslMode = (parsed.searchParams.get('sslmode') || parsed.searchParams.get('ssl') || '').toLowerCase();
+  const useSsl = sslMode === 'require' || sslMode === 'true' || sslMode === 'verify-full';
+  return {
+    host: parsed.hostname,
+    port: parsed.port ? Number(parsed.port) : 3306,
+    user: decodeURIComponent(parsed.username),
+    password: decodeURIComponent(parsed.password),
+    database: decodeURIComponent(parsed.pathname.replace(/^\/+/, '')),
+    waitForConnections: true,
+    connectionLimit: 10,
+    queueLimit: 0,
+    charset: 'utf8mb4',
+    ...(useSsl ? { ssl: { rejectUnauthorized: false } } : {}),
+  };
+}
+
+function collectIndexedColumns(statements: string[]): Map<string, Set<string>> {
+  const map = new Map<string, Set<string>>();
+  for (const stmt of statements) {
+    const m = stmt.match(/CREATE\s+INDEX\s+(?:IF\s+NOT\s+EXISTS\s+)?\w+\s+ON\s+(\w+)\s*\(([^)]+)\)/i);
+    if (!m) continue;
+    const table = m[1];
+    const cols = m[2].split(',').map((c) => c.trim().split(/\s+/)[0]);
+    if (!map.has(table)) map.set(table, new Set());
+    const set = map.get(table)!;
+    for (const c of cols) set.add(c);
+  }
+  return map;
+}
+
+export function toMysqlCreateTable(stmt: string, indexedColsByTable: Map<string, Set<string>>): string {
+  const headerMatch = stmt.match(/^\s*CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+(\w+)\s*\(([\s\S]+)\)\s*$/i);
+  if (!headerMatch) return stmt;
+
+  const tableName = headerMatch[1];
+  const body = headerMatch[2];
+  const indexedCols = indexedColsByTable.get(tableName) ?? new Set<string>();
+
+  const rawLines = body
+    .split('\n')
+    .map((l) => l.trim().replace(/,$/, ''))
+    .filter(Boolean);
+
+  const colLines: string[] = [];
+  const fkConstraints: string[] = [];
+  let fkIdx = 0;
+
+  for (const line of rawLines) {
+    if (/^(UNIQUE|PRIMARY\s+KEY|FOREIGN\s+KEY|CONSTRAINT|CHECK)\b/i.test(line)) {
+      colLines.push(line);
+      continue;
+    }
+
+    const colMatch = line.match(/^(\w+)\s+(TEXT|INTEGER)\b([\s\S]*)$/i);
+    if (!colMatch) {
+      colLines.push(line);
+      continue;
+    }
+
+    const colName = colMatch[1];
+    const rawType = colMatch[2].toUpperCase();
+    let rest = colMatch[3] || '';
+
+    // Extrai REFERENCES inline para FOREIGN KEY explícita (MySQL ignora REFERENCES inline).
+    const fkMatch = rest.match(/\s+REFERENCES\s+(\w+)\s*\((\w+)\)(?:\s+ON\s+DELETE\s+(CASCADE|SET\s+NULL|RESTRICT|NO\s+ACTION))?/i);
+    let isFkCol = false;
+    if (fkMatch) {
+      isFkCol = true;
+      fkIdx += 1;
+      const refTable = fkMatch[1];
+      const refCol = fkMatch[2];
+      const onDelete = fkMatch[3] ? ` ON DELETE ${fkMatch[3].toUpperCase()}` : '';
+      fkConstraints.push(`FOREIGN KEY (\`${colName}\`) REFERENCES \`${refTable}\`(\`${refCol}\`)${onDelete}`);
+      rest = rest.replace(fkMatch[0], '');
+    }
+
+    if (rawType === 'INTEGER') {
+      colLines.push(`\`${colName}\` INT${rest}`);
+      continue;
+    }
+
+    const isKeyCol =
+      /\b(PRIMARY\s+KEY|UNIQUE)\b/i.test(rest) || isFkCol || indexedCols.has(colName);
+    const defaultMatch = rest.match(/\bDEFAULT\s+'([^']*)'/i);
+    const isBlobLike = /_(json|html|text|notes|summary|content|reason|description)$/i.test(colName);
+
+    if (isKeyCol) {
+      colLines.push(`\`${colName}\` VARCHAR(191)${rest}`);
+    } else if (defaultMatch && !isBlobLike) {
+      colLines.push(`\`${colName}\` VARCHAR(255)${rest}`);
+    } else if (defaultMatch && isBlobLike) {
+      // Remove literal DEFAULT em LONGTEXT para compatibilidade entre MySQL 8 e MariaDB.
+      const cleanedRest = rest.replace(/\bNOT\s+NULL\b/i, '').replace(/\bDEFAULT\s+'[^']*'/i, '').trim();
+      colLines.push(`\`${colName}\` LONGTEXT${cleanedRest ? ` ${cleanedRest}` : ''}`);
+    } else {
+      colLines.push(`\`${colName}\` LONGTEXT${rest}`);
+    }
+  }
+
+  const allDefs = [...colLines, ...fkConstraints];
+  return `CREATE TABLE IF NOT EXISTS \`${tableName}\` (\n  ${allDefs.join(',\n  ')}\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`;
+}
+
+function normalizeMysqlParams(params: SqlParam[] = []): Array<string | number | bigint | Uint8Array | null> {
+  return params.map((p) => {
+    if (p === undefined) return null;
+    if (typeof p === 'boolean') return p ? 1 : 0;
+    return p;
+  });
 }
 
 const SCHEMA_STATEMENTS = [
@@ -1006,9 +1140,144 @@ class SqliteDatabase implements AppDatabase {
   }
 }
 
+class MysqlDatabase implements AppDatabase {
+  readonly driver = 'mysql' as const;
+  private readonly pool: mysql.Pool;
+  private readonly databaseName: string;
+
+  constructor(databaseUrl: string) {
+    const opts = parseMysqlConnectionOptions(databaseUrl);
+    this.databaseName = opts.database || '';
+    this.pool = mysql.createPool(opts);
+  }
+
+  async init(): Promise<void> {
+    const conn = await this.pool.getConnection();
+    try {
+      const indexedColsByTable = collectIndexedColumns([...SCHEMA_STATEMENTS, ...POST_MIGRATION_STATEMENTS]);
+      const createTableStmts = SCHEMA_STATEMENTS.filter((s) => /^\s*CREATE\s+TABLE\b/i.test(s));
+      const createIndexStmts = [
+        ...SCHEMA_STATEMENTS.filter((s) => /^\s*CREATE\s+INDEX\b/i.test(s)),
+        ...POST_MIGRATION_STATEMENTS.filter((s) => /^\s*CREATE\s+INDEX\b/i.test(s)),
+      ];
+
+      for (const stmt of createTableStmts) {
+        await conn.query(toMysqlCreateTable(stmt, indexedColsByTable));
+      }
+
+      for (const m of SCHEMA_COLUMN_MIGRATIONS) {
+        const [rows] = await conn.query<mysql.RowDataPacket[]>(
+          `SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
+           WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND COLUMN_NAME = ? LIMIT 1`,
+          [this.databaseName, m.table, m.column]
+        );
+        if (rows.length === 0) {
+          const isIndexed = indexedColsByTable.get(m.table)?.has(m.column) ?? false;
+          let mysqlType = m.type;
+          if (/^INTEGER\b/i.test(m.type)) {
+            mysqlType = m.type.replace(/^INTEGER\b/i, 'INT');
+          } else if (/^TEXT\b/i.test(m.type)) {
+            mysqlType = isIndexed ? m.type.replace(/^TEXT\b/i, 'VARCHAR(191)') : m.type.replace(/^TEXT\b/i, 'LONGTEXT');
+          }
+          await conn.query(`ALTER TABLE \`${m.table}\` ADD COLUMN \`${m.column}\` ${mysqlType}`);
+        }
+      }
+
+      for (const stmt of createIndexStmts) {
+        const m = stmt.match(/CREATE\s+INDEX\s+(?:IF\s+NOT\s+EXISTS\s+)?(\w+)\s+ON\s+(\w+)\s*\(([^)]+)\)/i);
+        if (!m) continue;
+        const [, idxName, tableName, cols] = m;
+        const [rows] = await conn.query<mysql.RowDataPacket[]>(
+          `SELECT 1 FROM INFORMATION_SCHEMA.STATISTICS
+           WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND INDEX_NAME = ? LIMIT 1`,
+          [this.databaseName, tableName, idxName]
+        );
+        if (rows.length === 0) {
+          await conn.query(`CREATE INDEX \`${idxName}\` ON \`${tableName}\` (${cols})`);
+        }
+      }
+
+      for (const [specName, council] of DEFAULT_SPECIALTY_COUNCILS) {
+        await conn.execute(
+          `UPDATE specialties SET council_type = ? WHERE (council_type IS NULL OR council_type = '') AND LOWER(name) = LOWER(?)`,
+          [council, specName]
+        );
+      }
+
+      const nowIso = new Date().toISOString();
+      for (const mig of INCREMENTAL_MIGRATION_CATALOG) {
+        await conn.execute(
+          `INSERT IGNORE INTO schema_migrations (version, name, rollback_sql, applied_at) VALUES (?, ?, ?, ?)`,
+          [mig.version, mig.name, mig.rollbackSql, nowIso]
+        );
+      }
+    } finally {
+      conn.release();
+    }
+  }
+
+  async queryOne<T = Record<string, unknown>>(sql: string, params?: SqlParam[]): Promise<T | undefined> {
+    const [rows] = await this.pool.execute<mysql.RowDataPacket[]>(toMysqlSql(sql), normalizeMysqlParams(params));
+    return (rows[0] as T | undefined) ?? undefined;
+  }
+
+  async queryAll<T = Record<string, unknown>>(sql: string, params?: SqlParam[]): Promise<T[]> {
+    const [rows] = await this.pool.execute<mysql.RowDataPacket[]>(toMysqlSql(sql), normalizeMysqlParams(params));
+    return rows as T[];
+  }
+
+  async execute(sql: string, params?: SqlParam[]): Promise<{ rowCount: number }> {
+    const [res] = await this.pool.execute<mysql.ResultSetHeader>(toMysqlSql(sql), normalizeMysqlParams(params));
+    return { rowCount: Number(res.affectedRows ?? 0) };
+  }
+
+  async transaction<T>(fn: (tx: AppDbClient) => Promise<T>): Promise<T> {
+    const conn = await this.pool.getConnection();
+    const txClient: AppDbClient = {
+      queryOne: async <R = Record<string, unknown>>(sql: string, params?: SqlParam[]) => {
+        const [rows] = await conn.execute<mysql.RowDataPacket[]>(toMysqlSql(sql), normalizeMysqlParams(params));
+        return (rows[0] as R | undefined) ?? undefined;
+      },
+      queryAll: async <R = Record<string, unknown>>(sql: string, params?: SqlParam[]) => {
+        const [rows] = await conn.execute<mysql.RowDataPacket[]>(toMysqlSql(sql), normalizeMysqlParams(params));
+        return rows as R[];
+      },
+      execute: async (sql: string, params?: SqlParam[]) => {
+        const [res] = await conn.execute<mysql.ResultSetHeader>(toMysqlSql(sql), normalizeMysqlParams(params));
+        return { rowCount: Number(res.affectedRows ?? 0) };
+      },
+    };
+
+    try {
+      await conn.beginTransaction();
+      const out = await fn(txClient);
+      await conn.commit();
+      return out;
+    } catch (err) {
+      try {
+        await conn.rollback();
+      } catch {
+        // ignore rollback failure
+      }
+      throw err;
+    } finally {
+      conn.release();
+    }
+  }
+
+  async close(): Promise<void> {
+    await this.pool.end();
+  }
+}
+
 export async function openDatabase(options: OpenDatabaseOptions): Promise<AppDatabase> {
   if (options.driver === 'postgresql') {
     const db = new PostgresDatabase(options.databaseUrl);
+    await db.init();
+    return db;
+  }
+  if (options.driver === 'mysql') {
+    const db = new MysqlDatabase(options.databaseUrl);
     await db.init();
     return db;
   }

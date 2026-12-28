@@ -34,18 +34,19 @@ function isNonRetryableDbError(err: unknown): boolean {
   return /tenant\/user .* not found|password authentication failed|does not exist|ENOTFOUND|Invalid/i.test(msg);
 }
 
-function summarizeDbError(err: unknown): string {
+function summarizeDbError(err: unknown, driver: string = 'postgresql'): string {
   const raw = err instanceof Error ? err.message : String(err);
+  const label = driver === 'mysql' ? 'MySQL' : 'PostgreSQL';
   if (/tenant\/user .* not found/i.test(raw)) {
-    return 'Não foi possível localizar o projeto/usuário PostgreSQL configurado em DATABASE_URL (verifique se o projeto Supabase está ativo/despausado ou atualize a string de conexão).';
+    return `Não foi possível localizar o projeto/usuário ${label} configurado em DATABASE_URL (verifique se o serviço está ativo ou atualize a string de conexão).`;
   }
-  if (/password authentication failed/i.test(raw)) {
-    return 'Falha de autenticação no PostgreSQL configurado em DATABASE_URL. Verifique usuário e senha da conexão.';
+  if (/password authentication failed|access denied for user/i.test(raw)) {
+    return `Falha de autenticação no ${label} configurado em DATABASE_URL. Verifique usuário e senha da conexão.`;
   }
   if (/ECONNREFUSED|ENOTFOUND|ETIMEDOUT|timeout/i.test(raw)) {
-    return 'Não foi possível conectar ao servidor PostgreSQL configurado em DATABASE_URL.';
+    return `Não foi possível conectar ao servidor ${label} configurado em DATABASE_URL.`;
   }
-  return 'Banco de dados PostgreSQL temporariamente indisponível.';
+  return `Banco de dados ${label} temporariamente indisponível.`;
 }
 
 async function openDatabaseWithRetry(
@@ -116,6 +117,8 @@ async function startServer() {
   const dbOptions =
     config.databaseDriver === 'postgresql'
       ? ({ driver: 'postgresql', databaseUrl: config.databaseUrl! } as const)
+      : config.databaseDriver === 'mysql'
+      ? ({ driver: 'mysql', databaseUrl: config.databaseUrl! } as const)
       : ({ driver: 'sqlite', sqlitePath: config.sqliteDbPath! } as const);
 
   let activeApiApp: express.Express | null = null;
@@ -126,7 +129,7 @@ async function startServer() {
     activeDb = await openDatabaseWithRetry(dbOptions);
     activeApiApp = await createApiApp({ db: activeDb, config });
   } catch (err) {
-    lastDbErrorMessage = summarizeDbError(err);
+    lastDbErrorMessage = summarizeDbError(err, config.databaseDriver);
     console.error('[altoclin] Falha ao conectar ao banco de dados:', err instanceof Error ? err.message : err);
   }
 
@@ -195,7 +198,7 @@ async function startServer() {
           `[altoclin] Conexão com o banco restabelecida (db=${config.databaseDriver}, storage=${config.storageDriver})`
         );
       } catch (err) {
-        lastDbErrorMessage = summarizeDbError(err);
+        lastDbErrorMessage = summarizeDbError(err, config.databaseDriver);
       } finally {
         reconnecting = false;
       }
