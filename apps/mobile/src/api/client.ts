@@ -63,7 +63,7 @@ export class ConectaClinMobileClient {
     const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (!res.ok) {
       throw new MobileApiError(
-        typeof data.error === 'string' ? data.error : 'Erro na comunicação com o servidor altoclin.',
+        typeof data.error === 'string' ? data.error : 'Erro na comunicação com o servidor G Clínica.',
         res.status,
         {
           code: typeof data.code === 'string' ? data.code : undefined,

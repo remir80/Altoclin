@@ -190,7 +190,7 @@ export async function generateDocumentPdf(
       Title: input.title,
       Author: input.professionalName || input.clinic.fantasyName,
       Subject: `${input.categoryLabel} - ${input.specialty}`,
-      Creator: 'altoclin Biblioteca Documental',
+      Creator: 'G Clínica Biblioteca Documental',
     },
   });
 
@@ -408,7 +408,7 @@ export async function generateDocumentPdf(
     const footerY = doc.page.height - marginBottom - 16;
     const footerText =
       stripHtmlToPlainText(input.footerHtml) ||
-      `altoclin · Verificação: ${input.verificationCode} · Emitido em ${input.issuedAtIso}`;
+      `G Clínica · Verificação: ${input.verificationCode} · Emitido em ${input.issuedAtIso}`;
     doc
       .strokeColor('#E3EAE6')
       .lineWidth(0.5)

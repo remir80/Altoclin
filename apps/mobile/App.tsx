@@ -170,7 +170,7 @@ export default function App() {
         if (storedToken) {
           if (bioPref && bioAvail.supported && bioAvail.enrolled) {
             setBiometricLocked(true);
-            const ok = await authenticateWithBiometrics('Desbloquear altoclin');
+            const ok = await authenticateWithBiometrics('Desbloquear G Clínica');
             if (!ok) {
               setBooting(false);
               return;
@@ -287,20 +287,20 @@ export default function App() {
         {booting ? (
           <View style={styles.center}>
             <ActivityIndicator size="large" color={MOBILE_COLORS.primary} />
-            <Text style={styles.bootText}>Conectando ao altoclin...</Text>
+            <Text style={styles.bootText}>Conectando ao G Clínica...</Text>
           </View>
         ) : biometricLocked ? (
           <View style={styles.center}>
             <Card>
               <Text style={styles.webOnlyTitle}>Aplicativo Bloqueado por Segurança</Text>
               <Text style={styles.webOnlyText}>
-                Confirme sua biometria ou código do aparelho para acessar sua sessão altoclin.
+                Confirme sua biometria ou código do aparelho para acessar sua sessão G Clínica.
               </Text>
               <ActionButton
                 label="Desbloquear com biometria"
                 icon="finger-print-outline"
                 onPress={async () => {
-                  const ok = await authenticateWithBiometrics('Desbloquear altoclin');
+                  const ok = await authenticateWithBiometrics('Desbloquear G Clínica');
                   if (ok) {
                     setBiometricLocked(false);
                     const storedToken = await getSecureToken();

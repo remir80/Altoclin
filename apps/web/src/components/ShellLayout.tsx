@@ -210,7 +210,7 @@ export function ShellLayout({
             </div>
           ) : (
             <img
-              src="/assets/aistudio/Logo_Branca_317efefc.png"
+              src="/assets/aistudio/g_clinica_logo_white.png"
               alt={BRAND_CONFIG.appName}
               className="h-7 w-auto max-w-[164px] object-contain"
             />

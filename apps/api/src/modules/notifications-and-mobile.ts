@@ -737,7 +737,7 @@ export function createNotificationsAndMobileRouter(
       if (req.query.includeOfflineClinicalCache === 'true') {
         return res.status(403).json({
           error:
-            'Cache offline de prontuário clínico em texto claro é proibido pela política de segurança altoclin.',
+            'Cache offline de prontuário clínico em texto claro é proibido pela política de segurança G Clínica.',
           code: 'OFFLINE_CLINICAL_CACHE_FORBIDDEN',
         });
       }

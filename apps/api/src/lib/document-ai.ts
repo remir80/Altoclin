@@ -78,7 +78,7 @@ export class GeminiDocumentAiService implements DocumentAiService {
     };
 
     const prompt = [
-      `Você é assistente de redação documental clínica e administrativa do sistema altoclin.`,
+      `Você é assistente de redação documental clínica e administrativa do sistema G Clínica.`,
       `Ação solicitada: ${input.action} — ${actionDirective[input.action]}`,
       `Categoria: ${input.category} | Especialidade: ${input.specialty}`,
       input.templateName ? `Modelo: ${input.templateName}` : '',

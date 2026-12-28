@@ -19,7 +19,7 @@ export interface BrandConfig {
 }
 
 export const BRAND_CONFIG: BrandConfig = {
-  appName: 'altoclin',
+  appName: 'G Clínica',
   tagline: 'Gestão integrada para clínicas multiprofissionais',
   supportEmail: 'suporte@conectaclin.com.br',
   supportPhone: '(11) 3090-4200',

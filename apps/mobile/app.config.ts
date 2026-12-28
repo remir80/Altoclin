@@ -2,7 +2,7 @@ import type { ExpoConfig, ConfigContext } from 'expo/config';
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
-  name: 'altoclin',
+  name: 'G Clínica',
   slug: 'conectaclin',
   version: '1.0.0',
   orientation: 'portrait',
@@ -20,9 +20,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     buildNumber: '1',
     infoPlist: {
       NSFaceIDUsageDescription:
-        'O altoclin utiliza Face ID / Touch ID para proteger seu acesso ao prontuário e dados clínicos no dispositivo.',
+        'O G Clínica utiliza Face ID / Touch ID para proteger seu acesso ao prontuário e dados clínicos no dispositivo.',
       NSMicrophoneUsageDescription:
-        'O altoclin utiliza o microfone apenas quando o profissional inicia explicitamente a Anamnese por Voz com consentimento registrado do paciente.',
+        'O G Clínica utiliza o microfone apenas quando o profissional inicia explicitamente a Anamnese por Voz com consentimento registrado do paciente.',
       ITSAppUsesNonExemptEncryption: false,
     },
   },
@@ -46,7 +46,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       'expo-local-authentication',
       {
         faceIDPermission:
-          'Permita o uso de Face ID para desbloqueio rápido e seguro da sua sessão altoclin.',
+          'Permita o uso de Face ID para desbloqueio rápido e seguro da sua sessão G Clínica.',
       },
     ],
     [

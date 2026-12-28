@@ -302,8 +302,8 @@ export function AuthPages({ onAuthenticated }: AuthPagesProps) {
         className="pointer-events-none hidden lg:flex items-center justify-center absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-20"
       >
         <img
-          src="/assets/aistudio/Logo_C_com_fundo_840bee5b.png"
-          alt="altoclin"
+          src="/assets/aistudio/g_clinica_emblem.png"
+          alt="G Clínica"
           className="w-[78px] h-[78px] xl:w-[88px] xl:h-[88px] rounded-full object-contain drop-shadow-[0_12px_28px_rgba(18,79,84,0.3)]"
         />
       </div>
@@ -311,12 +311,12 @@ export function AuthPages({ onAuthenticated }: AuthPagesProps) {
       {/* Form Column (Right on desktop, first at top on mobile with logo visible) */}
       <main className="order-1 lg:order-2 flex items-start justify-center px-5 pt-5 pb-6 sm:px-10 sm:pt-6 lg:pt-6 lg:pb-4 lg:px-12 xl:px-16 lg:h-full lg:overflow-y-auto">
         <div className="w-full max-w-[460px] space-y-3.5">
-            {/* Official ConectaClin Logo larger and centered above the form */}
+            {/* Official G Clínica Logo larger and centered above the form */}
             <div className="flex items-center justify-center pb-1">
-              <div
-                role="img"
-                aria-label={BRAND_CONFIG.appName}
-                className="h-12 sm:h-[54px] aspect-[4560/1188] bg-[#124F54] [mask-image:url('/assets/aistudio/Logo_Branca_317efefc.png')] [mask-size:contain] [mask-repeat:no-repeat] [mask-position:center] [-webkit-mask-image:url('/assets/aistudio/Logo_Branca_317efefc.png')] [-webkit-mask-size:contain] [-webkit-mask-repeat:no-repeat] [-webkit-mask-position:center]"
+              <img
+                src="/assets/aistudio/g_clinica_logo_color.png"
+                alt={BRAND_CONFIG.appName}
+                className="h-12 sm:h-[54px] w-auto object-contain"
               />
             </div>
 
