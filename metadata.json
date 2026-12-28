@@ -1,0 +1,6 @@
+{
+  "name": "altoclin — Gestão para Clínicas Multiprofissionais",
+  "description": "Plataforma SaaS multiempresa para gestão de clínicas multiprofissionais com agenda inteligente, financeiro integrado, portal do paciente, controle de acesso extraordinário e auditoria.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,378 @@
+// ConectaClin — Schema Relacional PostgreSQL (Supabase / Prisma)
+// Mapeado integralmente para as tabelas e colunas snake_case utilizadas pela API.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Clinic {
+  id                 String   @id
+  fantasyName        String   @map("fantasy_name")
+  corporateName      String   @map("corporate_name")
+  cnpj               String   @unique
+  address            String
+  phone              String
+  email              String
+  logoUrl            String?  @map("logo_url")
+  primaryColor       String   @default("#134E52") @map("primary_color")
+  accentColor        String   @default("#388D72") @map("accent_color")
+  timezone           String   @default("America/Sao_Paulo")
+  businessHoursJson  String   @map("business_hours_json")
+  settingsJson       String   @map("settings_json")
+  subscriptionStatus String   @default("ACTIVE") @map("subscription_status")
+  createdAt          String   @map("created_at")
+
+  units                 ClinicUnit[]
+  rooms                 ClinicRoom[]
+  specialties           Specialty[]
+  services              ServiceCatalog[]
+  users                 User[]
+  professionals         ProfessionalProfile[]
+  patients              Patient[]
+  appointments          Appointment[]
+  waitingList           WaitingListEntry[]
+  financialCategories   FinancialCategory[]
+  costCenters           CostCenter[]
+  financialEntries      FinancialEntry[]
+  extraordinaryRequests ExtraordinaryAccessRequest[]
+  auditLogs             AuditLog[]
+
+  @@map("clinics")
+}
+
+model ClinicUnit {
+  id           String        @id
+  tenantId     String        @map("tenant_id")
+  name         String
+  address      String
+  phone        String
+  active       Int           @default(1)
+  clinic       Clinic        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  rooms        ClinicRoom[]
+  appointments Appointment[]
+
+  @@index([tenantId])
+  @@map("clinic_units")
+}
+
+model ClinicRoom {
+  id           String        @id
+  tenantId     String        @map("tenant_id")
+  unitId       String        @map("unit_id")
+  name         String
+  resource     String?
+  active       Int           @default(1)
+  clinic       Clinic        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  unit         ClinicUnit    @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  appointments Appointment[]
+
+  @@index([tenantId, unitId])
+  @@map("clinic_rooms")
+}
+
+model Specialty {
+  id       String @id
+  tenantId String @map("tenant_id")
+  name     String
+  active   Int    @default(1)
+  clinic   Clinic @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, name])
+  @@map("specialties")
+}
+
+model ServiceCatalog {
+  id              String        @id
+  tenantId        String        @map("tenant_id")
+  specialtyName   String        @map("specialty_name")
+  name            String
+  durationMinutes Int           @map("duration_minutes")
+  priceCents      Int           @map("price_cents")
+  active          Int           @default(1)
+  clinic          Clinic        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  appointments    Appointment[]
+
+  @@index([tenantId])
+  @@map("services")
+}
+
+model User {
+  id                  String   @id
+  tenantId            String?  @map("tenant_id")
+  name                String
+  email               String   @unique
+  passwordHash        String   @map("password_hash")
+  phone               String?
+  avatarUrl           String?  @map("avatar_url")
+  status              String   @default("PENDING_APPROVAL")
+  emailVerified       Int      @default(0) @map("email_verified")
+  mfaEnabled          Int      @default(0) @map("mfa_enabled")
+  mfaSecret           String?  @map("mfa_secret")
+  failedLoginAttempts Int      @default(0) @map("failed_login_attempts")
+  lockedUntil         String?  @map("locked_until")
+  createdAt           String   @map("created_at")
+
+  clinic              Clinic?              @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  roles               UserRoleAssignment[]
+  sessions            UserSession[]
+  professionalProfile ProfessionalProfile?
+  patientProfile      Patient?
+
+  @@map("users")
+}
+
+model UserRoleAssignment {
+  id        String  @id
+  userId    String  @map("user_id")
+  tenantId  String? @map("tenant_id")
+  role      String
+  grantedBy String? @map("granted_by")
+  createdAt String  @map("created_at")
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, role])
+  @@map("user_roles")
+}
+
+model UserSession {
+  id          String  @id
+  userId      String  @map("user_id")
+  tenantId    String? @map("tenant_id")
+  activeRole  String  @map("active_role")
+  tokenHash   String  @unique @map("token_hash")
+  csrfToken   String  @map("csrf_token")
+  mfaVerified Int     @default(0) @map("mfa_verified")
+  userAgent   String? @map("user_agent")
+  ipAddress   String? @map("ip_address")
+  expiresAt   String  @map("expires_at")
+  revokedAt   String? @map("revoked_at")
+  createdAt   String  @map("created_at")
+  user        User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+model ProfessionalProfile {
+  id                   String        @id
+  tenantId             String        @map("tenant_id")
+  userId               String        @unique @map("user_id")
+  fullName             String        @map("full_name")
+  specialty            String
+  councilType          String        @map("council_type")
+  councilNumber        String        @map("council_number")
+  councilUf            String        @map("council_uf")
+  verificationStatus   String        @default("PENDING") @map("verification_status")
+  verifiedByUserId     String?       @map("verified_by_user_id")
+  verifiedAt           String?       @map("verified_at")
+  verificationEvidence String?       @map("verification_evidence")
+  workScheduleJson     String        @map("work_schedule_json")
+  commissionRateBps    Int           @default(6000) @map("commission_rate_bps")
+  unitIdsJson          String        @default("[]") @map("unit_ids_json")
+  avatarUrl            String?       @map("avatar_url")
+  active               Int           @default(1)
+  clinic               Clinic        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user                 User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  appointments         Appointment[]
+
+  @@index([tenantId])
+  @@map("professionals")
+}
+
+model Patient {
+  id                   String        @id
+  tenantId             String        @map("tenant_id")
+  userId               String?       @unique @map("user_id")
+  fullName             String        @map("full_name")
+  socialName           String?       @map("social_name")
+  birthDate            String        @map("birth_date")
+  cpfMasked            String?       @map("cpf_masked")
+  cpfHash              String?       @map("cpf_hash")
+  phone                String
+  email                String?
+  address              String?
+  emergencyContact     String?       @map("emergency_contact")
+  legalGuardian        String?       @map("legal_guardian")
+  contactPreference    String        @default("WHATSAPP") @map("contact_preference")
+  communicationConsent Int           @default(1) @map("communication_consent")
+  insuranceInfo        String?       @map("insurance_info")
+  mergedIntoPatientId  String?       @map("merged_into_patient_id")
+  createdAt            String        @map("created_at")
+  clinic               Clinic        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user                 User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  appointments         Appointment[]
+
+  @@index([tenantId])
+  @@map("patients")
+}
+
+model Appointment {
+  id                 String              @id
+  tenantId           String              @map("tenant_id")
+  unitId             String              @map("unit_id")
+  roomId             String?             @map("room_id")
+  professionalId     String              @map("professional_id")
+  patientId          String              @map("patient_id")
+  serviceId          String              @map("service_id")
+  startAtUtc         String              @map("start_at_utc")
+  endAtUtc           String              @map("end_at_utc")
+  status             String              @default("SCHEDULED")
+  isWalkIn           Int                 @default(0) @map("is_walk_in")
+  recurrenceGroupId  String?             @map("recurrence_group_id")
+  checkInAt          String?             @map("check_in_at")
+  checkInBy          String?             @map("check_in_by")
+  queueOrder         Int?                @map("queue_order")
+  notesAdmin         String?             @map("notes_admin")
+  cancellationReason String?             @map("cancellation_reason")
+  createdBy          String              @map("created_by")
+  createdAt          String              @map("created_at")
+  clinic             Clinic              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  unit               ClinicUnit          @relation(fields: [unitId], references: [id])
+  room               ClinicRoom?         @relation(fields: [roomId], references: [id])
+  professional       ProfessionalProfile @relation(fields: [professionalId], references: [id])
+  patient            Patient             @relation(fields: [patientId], references: [id])
+  service            ServiceCatalog      @relation(fields: [serviceId], references: [id])
+
+  @@index([tenantId, startAtUtc])
+  @@index([tenantId, professionalId, startAtUtc])
+  @@map("appointments")
+}
+
+model WaitingListEntry {
+  id              String @id
+  tenantId        String @map("tenant_id")
+  unitId          String @map("unit_id")
+  professionalId  String? @map("professional_id")
+  patientId       String @map("patient_id")
+  serviceId       String @map("service_id")
+  preferredWindow String @map("preferred_window")
+  priority        String @default("NORMAL")
+  status          String @default("WAITING")
+  createdAt       String @map("created_at")
+  clinic          Clinic @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("waiting_list")
+}
+
+model FinancialCategory {
+  id       String @id
+  tenantId String @map("tenant_id")
+  name     String
+  type     String
+  clinic   Clinic @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("financial_categories")
+}
+
+model CostCenter {
+  id       String @id
+  tenantId String @map("tenant_id")
+  name     String
+  clinic   Clinic @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("cost_centers")
+}
+
+model FinancialEntry {
+  id                String  @id
+  tenantId          String  @map("tenant_id")
+  unitId            String? @map("unit_id")
+  type              String
+  status            String  @default("PLANNED")
+  description       String
+  grossAmountCents  Int     @map("gross_amount_cents")
+  discountCents     Int     @default(0) @map("discount_cents")
+  netAmountCents    Int     @map("net_amount_cents")
+  dueDate           String  @map("due_date")
+  paidAt            String? @map("paid_at")
+  paymentMethod     String? @map("payment_method")
+  installmentsCount Int     @default(1) @map("installments_count")
+  installmentIndex  Int     @default(1) @map("installment_index")
+  appointmentId     String? @map("appointment_id")
+  professionalId    String? @map("professional_id")
+  patientId         String? @map("patient_id")
+  categoryId        String? @map("category_id")
+  costCenterId      String? @map("cost_center_id")
+  confirmedBy       String? @map("confirmed_by")
+  receiptCode       String? @map("receipt_code")
+  refundReason      String? @map("refund_reason")
+  createdAt         String  @map("created_at")
+  clinic            Clinic  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, dueDate])
+  @@map("financial_entries")
+}
+
+model ExtraordinaryAccessRequest {
+  id               String  @id
+  tenantId         String  @map("tenant_id")
+  requesterUserId  String  @map("requester_user_id")
+  professionalId   String  @map("professional_id")
+  purpose          String
+  justification    String
+  requestedMinutes Int     @map("requested_minutes")
+  status           String  @default("PENDING")
+  reviewerUserId   String? @map("reviewer_user_id")
+  reviewedAt       String? @map("reviewed_at")
+  reviewReason     String? @map("review_reason")
+  tokenHash        String? @map("token_hash")
+  tokenExpiresAt   String? @map("token_expires_at")
+  activatedAt      String? @map("activated_at")
+  sessionExpiresAt String? @map("session_expires_at")
+  failedAttempts   Int     @default(0) @map("failed_attempts")
+  lockedUntil      String? @map("locked_until")
+  revokedBy        String? @map("revoked_by")
+  revokedAt        String? @map("revoked_at")
+  lastActivityAt   String? @map("last_activity_at")
+  createdAt        String  @map("created_at")
+  clinic           Clinic  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, status])
+  @@map("extraordinary_access_requests")
+}
+
+model Document {
+  id                String  @id
+  tenantId          String  @map("tenant_id")
+  patientId         String  @map("patient_id")
+  uploadedByUserId  String  @map("uploaded_by_user_id")
+  title             String
+  category          String
+  storageKey        String  @map("storage_key")
+  mimeType          String  @map("mime_type")
+  sizeBytes         Int     @map("size_bytes")
+  encryptionIv      String? @map("encryption_iv")
+  encryptionTag     String? @map("encryption_tag")
+  releasedToPatient Int     @default(0) @map("released_to_patient")
+  releasedByUserId  String? @map("released_by_user_id")
+  releasedAt        String? @map("released_at")
+  createdAt         String  @map("created_at")
+
+  @@map("documents")
+}
+
+model AuditLog {
+  id           String  @id
+  tenantId     String? @map("tenant_id")
+  actorUserId  String? @map("actor_user_id")
+  actorRole    String? @map("actor_role")
+  action       String
+  resourceType String  @map("resource_type")
+  resourceId   String? @map("resource_id")
+  outcome      String
+  ipAddress    String? @map("ip_address")
+  detailsJson  String? @map("details_json")
+  createdAt    String  @map("created_at")
+  clinic       Clinic? @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, createdAt])
+  @@map("audit_logs")
+}
