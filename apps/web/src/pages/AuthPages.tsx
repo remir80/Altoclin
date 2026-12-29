@@ -302,8 +302,8 @@ export function AuthPages({ onAuthenticated }: AuthPagesProps) {
         className="pointer-events-none hidden lg:flex items-center justify-center absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-20"
       >
         <img
-          src="/assets/aistudio/g_clinica_emblem.png"
-          alt="G Clínica"
+          src="/assets/aistudio/conexuclin_emblem.png"
+          alt="ConexuClin"
           className="w-[78px] h-[78px] xl:w-[88px] xl:h-[88px] rounded-full object-contain drop-shadow-[0_12px_28px_rgba(18,79,84,0.3)]"
         />
       </div>
@@ -311,10 +311,10 @@ export function AuthPages({ onAuthenticated }: AuthPagesProps) {
       {/* Form Column (Right on desktop, first at top on mobile with logo visible) */}
       <main className="order-1 lg:order-2 flex items-start justify-center px-5 pt-5 pb-6 sm:px-10 sm:pt-6 lg:pt-6 lg:pb-4 lg:px-12 xl:px-16 lg:h-full lg:overflow-y-auto">
         <div className="w-full max-w-[460px] space-y-3.5">
-            {/* Official G Clínica Logo larger and centered above the form */}
+            {/* Official ConexuClin Logo larger and centered above the form */}
             <div className="flex items-center justify-center pb-1">
               <img
-                src="/assets/aistudio/g_clinica_logo_color.png"
+                src="/assets/aistudio/conexuclin_logo_color.png"
                 alt={BRAND_CONFIG.appName}
                 className="h-12 sm:h-[54px] w-auto object-contain"
               />
