@@ -12,8 +12,19 @@ async function attachFrontend(app: express.Express, isProduction: boolean) {
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true, hmr: false },
+      server: { middlewareMode: true, hmr: false, ws: false },
       appType: 'spa',
+    });
+    // Evita tentativa de conexão WebSocket HMR desativada neste ambiente de preview.
+    app.get('/@vite/client', async (_req, res, next) => {
+      try {
+        const result = await vite.transformRequest('/@vite/client');
+        if (!result?.code) return next();
+        const patched = result.code.replace('await wsTransport.connect(handlers);', 'return;');
+        res.type('application/javascript').send(patched);
+      } catch {
+        next();
+      }
     });
     app.use(vite.middlewares);
   } else {

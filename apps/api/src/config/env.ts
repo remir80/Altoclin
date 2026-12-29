@@ -108,7 +108,14 @@ const rawEnvSchema = z
       z.string().email()
     ),
 
-    SEED_DEMO_DATA: z.preprocess(optionalNonEmpty, z.enum(['true', 'false']).optional()),
+    SEED_DEMO_DATA: z.preprocess((v) => {
+      const s = optionalNonEmpty(v);
+      if (!s) return undefined;
+      const clean = s.replace(/^['"]|['"]$/g, '').trim().toLowerCase();
+      if (clean === 'true' || clean === '1' || clean === 'yes' || clean === 'sim') return 'true';
+      if (clean === 'false' || clean === '0' || clean === 'no' || clean === 'nao' || clean === 'não') return 'false';
+      return clean;
+    }, z.enum(['true', 'false']).optional()),
     GEMINI_API_KEY: z.preprocess(optionalNonEmpty, z.string().optional()),
     VOICE_AUDIO_RETENTION_HOURS: positiveIntFromEnv(SECURITY_DEFAULTS.voiceAudioRetentionHours, 1, 720),
     QUALIFIED_SIGNATURE_PROVIDER: z.preprocess(optionalNonEmpty, z.string().optional()),
