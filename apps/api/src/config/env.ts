@@ -111,10 +111,12 @@ const rawEnvSchema = z
     SEED_DEMO_DATA: z.preprocess((v) => {
       const s = optionalNonEmpty(v);
       if (!s) return undefined;
-      const clean = s.replace(/^['"]|['"]$/g, '').trim().toLowerCase();
-      if (clean === 'true' || clean === '1' || clean === 'yes' || clean === 'sim') return 'true';
-      if (clean === 'false' || clean === '0' || clean === 'no' || clean === 'nao' || clean === 'não') return 'false';
-      return clean;
+      const withoutKey = s.replace(/^SEED_DEMO_DATA\s*=\s*/i, '');
+      const clean = withoutKey.replace(/^['"]|['"]$/g, '').trim().toLowerCase().replace(/[.,;]+$/, '');
+      if (['true', '1', 'yes', 'sim', 'verdadeiro', 'on', 'ativo'].includes(clean)) return 'true';
+      if (['false', '0', 'no', 'nao', 'não', 'falso', 'off', 'inativo'].includes(clean)) return 'false';
+      console.warn(`[G Clínica] Valor não reconhecido em SEED_DEMO_DATA ("${s}"). Usando "false" por segurança.`);
+      return 'false';
     }, z.enum(['true', 'false']).optional()),
     GEMINI_API_KEY: z.preprocess(optionalNonEmpty, z.string().optional()),
     VOICE_AUDIO_RETENTION_HOURS: positiveIntFromEnv(SECURITY_DEFAULTS.voiceAudioRetentionHours, 1, 720),
