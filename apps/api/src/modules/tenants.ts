@@ -503,16 +503,60 @@ export function createTenantsRouter(db: AppDatabase): Router {
         );
         const platformAdminIds = new Set(platformAdminRows.map((r) => r.user_id));
 
+        // 1. Limpar filhos dependentes em ordem estrita (seguro para MySQL/PostgreSQL/SQLite com FKs ativas)
+        const tenantTablesInDeleteOrder = [
+          'document_signatures',
+          'issued_documents',
+          'document_template_versions',
+          'document_templates',
+          'documents',
+          'clinical_voice_sessions',
+          'clinical_voice_consents',
+          'clinical_record_versions',
+          'clinical_record_addenda',
+          'clinical_records',
+          'clinical_shares',
+          'clinical_specialty_templates',
+          'professional_repasses',
+          'financial_entries',
+          'financial_categories',
+          'cost_centers',
+          'notification_dispatches',
+          'notification_preferences',
+          'clinic_notification_channels',
+          'mobile_devices',
+          'extraordinary_access_requests',
+          'professional_blocks',
+          'waiting_list',
+          'appointments',
+          'self_registrations',
+          'professionals',
+          'patients',
+          'clinic_rooms',
+          'clinic_units',
+          'services',
+          'specialties',
+          'sessions',
+          'user_roles',
+        ] as const;
+
+        for (const table of tenantTablesInDeleteOrder) {
+          await tx.execute(`DELETE FROM ${table} WHERE tenant_id = ?`, [clinicId]);
+        }
+
+        // 2. Excluir a clínica somente após remover todos os registros vinculados
+        await tx.execute('DELETE FROM clinics WHERE id = ?', [clinicId]);
+
+        // 3. Remover contas exclusivas da clínica (preservando sempre PLATFORM_ADMIN)
         for (const u of tenantUsers) {
           if (platformAdminIds.has(u.id)) continue;
+          await tx.execute('DELETE FROM notifications WHERE user_id = ?', [u.id]);
           await tx.execute('DELETE FROM sessions WHERE user_id = ?', [u.id]);
           await tx.execute('DELETE FROM password_reset_tokens WHERE user_id = ?', [u.id]);
           await tx.execute('DELETE FROM email_verification_tokens WHERE user_id = ?', [u.id]);
           await tx.execute('DELETE FROM user_roles WHERE user_id = ?', [u.id]);
           await tx.execute('DELETE FROM users WHERE id = ?', [u.id]);
         }
-
-        await tx.execute('DELETE FROM clinics WHERE id = ?', [clinicId]);
 
         await recordAudit(tx, {
           tenantId: null,
