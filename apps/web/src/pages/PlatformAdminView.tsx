@@ -82,6 +82,8 @@ interface BillingPlanOption {
   includesAllSpecialties: boolean;
   includedSpecialtiesCount: number;
   graceDays: number;
+  annualDiscountPercent?: number;
+  trialDays?: number;
   isActive: boolean;
   isCurrentVersion: boolean;
 }
@@ -110,7 +112,12 @@ function formatMoneyBRL(cents: number): string {
 
 function previewPlanPriceCents(
   plan: BillingPlanOption | null,
-  opts: { selectedSpecialties: string[]; contractedUnitsCount: number; discountReais: string }
+  opts: {
+    selectedSpecialties: string[];
+    contractedUnitsCount: number;
+    discountReais: string;
+    billingCycle?: 'MONTHLY' | 'ANNUAL';
+  }
 ): number {
   if (!plan) return 0;
   let total = plan.basePriceCents;
@@ -130,7 +137,13 @@ function previewPlanPriceCents(
   }
   const normalized = (opts.discountReais || '').replace(/\./g, '').replace(',', '.').replace(/[^0-9.]/g, '');
   const discCents = Math.round((Number.parseFloat(normalized || '0') || 0) * 100);
-  return Math.max(0, total - Math.max(0, discCents));
+  const monthlyNet = Math.max(0, total - Math.max(0, discCents));
+  if (opts.billingCycle === 'ANNUAL') {
+    const pct = Math.min(80, Math.max(0, plan.annualDiscountPercent ?? 15));
+    const grossAnnual = monthlyNet * 12;
+    return Math.max(0, grossAnnual - Math.round((grossAnnual * pct) / 100));
+  }
+  return monthlyNet;
 }
 
 function parseReaisToCents(raw: string): number {
@@ -227,10 +240,15 @@ interface ClinicDetailPayload {
     contractedProfessionalsCount: number;
     customDiscountCents: number;
     agreedPriceCents: number;
+    billingCycle?: string;
+    annualDiscountPercent?: number;
+    trialEndsAt?: string | null;
     dueDay: number;
     graceDays: number;
     autoSuspendEnabled: boolean;
     autoSuspendReason: string | null;
+    cancelledAt?: string | null;
+    cancelAtPeriodEnd?: boolean;
   } | null;
   units: Array<{ id: string; name: string; address: string; phone: string; email: string | null; active: number }>;
   managers: Array<{
@@ -328,6 +346,8 @@ function emptyClinicForm() {
     discountReais: '0,00',
     dueDay: 10,
     graceDays: 5,
+    billingCycle: 'MONTHLY' as 'MONTHLY' | 'ANNUAL',
+    trialDays: 7,
     autoSuspendEnabled: true,
     generateInitialInvoice: false,
   };
@@ -490,6 +510,9 @@ export function PlatformAdminView({ onToast }: { onToast: (msg: string, type?: '
         customDiscountCents: parseReaisToCents(form.discountReais),
         dueDay: Number(form.dueDay || 10),
         graceDays: Number(form.graceDays ?? 5),
+        billingCycle: form.billingCycle,
+        startTrial: form.subscriptionStatus === 'TRIAL',
+        trialDays: Number(form.trialDays ?? 7),
         autoSuspendEnabled: form.autoSuspendEnabled,
         generateInitialInvoice: form.generateInitialInvoice,
       });
@@ -527,6 +550,8 @@ export function PlatformAdminView({ onToast }: { onToast: (msg: string, type?: '
       discountReais: '0,00',
       dueDay: 10,
       graceDays: 5,
+      billingCycle: 'MONTHLY' as 'MONTHLY' | 'ANNUAL',
+      trialDays: 7,
       autoSuspendEnabled: clinic.autoSuspendEnabled ?? true,
       generateInitialInvoice: false,
     });
@@ -559,6 +584,8 @@ export function PlatformAdminView({ onToast }: { onToast: (msg: string, type?: '
         discountReais: ((detail.subscription?.customDiscountCents || 0) / 100).toFixed(2).replace('.', ','),
         dueDay: detail.subscription?.dueDay || 10,
         graceDays: detail.subscription?.graceDays ?? 5,
+        billingCycle: detail.subscription?.billingCycle === 'ANNUAL' ? 'ANNUAL' : 'MONTHLY',
+        trialDays: 7,
         autoSuspendEnabled: detail.subscription ? detail.subscription.autoSuspendEnabled : true,
         generateInitialInvoice: false,
       }));
@@ -595,6 +622,9 @@ export function PlatformAdminView({ onToast }: { onToast: (msg: string, type?: '
               customDiscountCents: parseReaisToCents(editForm.discountReais),
               dueDay: Number(editForm.dueDay || 10),
               graceDays: Number(editForm.graceDays ?? 5),
+              billingCycle: editForm.billingCycle,
+              startTrial: editForm.subscriptionStatus === 'TRIAL',
+              trialDays: Number(editForm.trialDays ?? 7),
               autoSuspendEnabled: editForm.autoSuspendEnabled,
               generateInitialInvoice: editForm.generateInitialInvoice,
             }
@@ -1945,24 +1975,27 @@ export function PlatformAdminView({ onToast }: { onToast: (msg: string, type?: '
                       form
                     )
                   )}
-                  /mês
+                  /{form.billingCycle === 'ANNUAL' ? 'ano' : 'mês'}
                 </span>
               )}
             </div>
-            <FormField label="Versão do plano">
-              <select
-                value={form.planId}
-                onChange={(e) => {
-                  const nextId = e.target.value;
-                  const chosen = billingPlans.find((p) => p.id === nextId);
-                  setForm({
-                    ...form,
-                    planId: nextId,
-                    graceDays: chosen ? chosen.graceDays : form.graceDays,
-                  });
-                }}
-                className={inputClassName}
-              >
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="sm:col-span-2">
+                <FormField label="Versão do plano">
+                  <select
+                    value={form.planId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      const chosen = billingPlans.find((p) => p.id === nextId);
+                      setForm({
+                        ...form,
+                        planId: nextId,
+                        graceDays: chosen ? chosen.graceDays : form.graceDays,
+                        trialDays: chosen?.trialDays ?? form.trialDays,
+                      });
+                    }}
+                    className={inputClassName}
+                  >
                 <option value="">Definir depois</option>
                 {billingPlans
                   .filter((p) => p.isActive && p.isCurrentVersion)
@@ -1972,8 +2005,38 @@ export function PlatformAdminView({ onToast }: { onToast: (msg: string, type?: '
                       {p.pricePerSpecialtyCents > 0 ? ` + ${formatMoneyBRL(p.pricePerSpecialtyCents)}/espec.` : ''}
                     </option>
                   ))}
-              </select>
-            </FormField>
+                  </select>
+                </FormField>
+              </div>
+              <FormField label="Ciclo">
+                <select
+                  value={form.billingCycle}
+                  onChange={(e) =>
+                    setForm({ ...form, billingCycle: e.target.value as 'MONTHLY' | 'ANNUAL' })
+                  }
+                  className={inputClassName}
+                >
+                  <option value="MONTHLY">Mensal</option>
+                  <option value="ANNUAL">
+                    Anual (-{billingPlans.find((p) => p.id === form.planId)?.annualDiscountPercent ?? 15}%)
+                  </option>
+                </select>
+              </FormField>
+            </div>
+            {form.planId && form.subscriptionStatus === 'TRIAL' && (
+              <div className="flex items-center gap-2 text-xs text-[#9A6314] bg-[#FFF5E6] border border-[#E0A84B]/30 rounded-xl px-3 py-2">
+                <span>Trial gratuito de</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={180}
+                  value={form.trialDays}
+                  onChange={(e) => setForm({ ...form, trialDays: Number(e.target.value) })}
+                  className="w-16 h-7 px-2 text-xs bg-white border border-[#DCE5E0] rounded-lg text-[#26332E]"
+                />
+                <span>dias sem cobrança imediata.</span>
+              </div>
+            )}
             {form.planId && (() => {
               const selectedPlan = billingPlans.find((p) => p.id === form.planId);
               if (!selectedPlan) return null;
@@ -2249,24 +2312,27 @@ export function PlatformAdminView({ onToast }: { onToast: (msg: string, type?: '
                           editForm
                         )
                       )}
-                      /mês
+                      /{editForm.billingCycle === 'ANNUAL' ? 'ano' : 'mês'}
                     </span>
                   )}
                 </div>
-                <FormField label="Versão do plano">
-                  <select
-                    value={editForm.planId}
-                    onChange={(e) => {
-                      const nextId = e.target.value;
-                      const chosen = billingPlans.find((p) => p.id === nextId);
-                      setEditForm({
-                        ...editForm,
-                        planId: nextId,
-                        graceDays: chosen ? chosen.graceDays : editForm.graceDays,
-                      });
-                    }}
-                    className={inputClassName}
-                  >
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="sm:col-span-2">
+                    <FormField label="Versão do plano">
+                      <select
+                        value={editForm.planId}
+                        onChange={(e) => {
+                          const nextId = e.target.value;
+                          const chosen = billingPlans.find((p) => p.id === nextId);
+                          setEditForm({
+                            ...editForm,
+                            planId: nextId,
+                            graceDays: chosen ? chosen.graceDays : editForm.graceDays,
+                            trialDays: chosen?.trialDays ?? editForm.trialDays,
+                          });
+                        }}
+                        className={inputClassName}
+                      >
                     <option value="">Sem plano atribuído</option>
                     {billingPlans.map((p) => (
                       <option key={p.id} value={p.id}>
@@ -2274,8 +2340,38 @@ export function PlatformAdminView({ onToast }: { onToast: (msg: string, type?: '
                         {!p.isCurrentVersion ? ' [Versão anterior]' : ''}
                       </option>
                     ))}
-                  </select>
-                </FormField>
+                      </select>
+                    </FormField>
+                  </div>
+                  <FormField label="Ciclo">
+                    <select
+                      value={editForm.billingCycle}
+                      onChange={(e) =>
+                        setEditForm({ ...editForm, billingCycle: e.target.value as 'MONTHLY' | 'ANNUAL' })
+                      }
+                      className={inputClassName}
+                    >
+                      <option value="MONTHLY">Mensal</option>
+                      <option value="ANNUAL">
+                        Anual (-{billingPlans.find((p) => p.id === editForm.planId)?.annualDiscountPercent ?? 15}%)
+                      </option>
+                    </select>
+                  </FormField>
+                </div>
+                {editForm.planId && editForm.subscriptionStatus === 'TRIAL' && (
+                  <div className="flex items-center gap-2 text-xs text-[#9A6314] bg-[#FFF5E6] border border-[#E0A84B]/30 rounded-xl px-3 py-2">
+                    <span>Trial gratuito de</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={180}
+                      value={editForm.trialDays}
+                      onChange={(e) => setEditForm({ ...editForm, trialDays: Number(e.target.value) })}
+                      className="w-16 h-7 px-2 text-xs bg-white border border-[#DCE5E0] rounded-lg text-[#26332E]"
+                    />
+                    <span>dias sem cobrança imediata.</span>
+                  </div>
+                )}
                 {editForm.planId && (() => {
                   const selectedPlan = billingPlans.find((p) => p.id === editForm.planId);
                   if (!selectedPlan) return null;

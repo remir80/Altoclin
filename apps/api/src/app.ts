@@ -17,7 +17,14 @@ import { createClinicalRouter } from './modules/clinical.ts';
 import { createVoiceAnamnesisRouter } from './modules/voice-anamnesis.ts';
 import { createDocumentLibraryRouter } from './modules/document-library.ts';
 import { createDashboardAndAuditRouter } from './modules/audit-and-dashboard.ts';
-import { createPlatformBillingRouter } from './modules/platform-billing.ts';
+import {
+  createMySubscriptionRouter,
+  createPlatformBillingRouter,
+} from './modules/platform-billing.ts';
+import {
+  createClinicSiteManagerRouter,
+  createPublicClinicSitesRouter,
+} from './modules/clinic-sites.ts';
 import {
   enforceOverdueSubscriptions,
   ensureDefaultPlatformPlans,
@@ -119,6 +126,7 @@ export async function createApiApp(options: CreateAppOptions): Promise<Express> 
     };
 
   app.use('/api/v1/webhooks', createWhatsAppWebhookRouter(db, notifConfig));
+  app.use('/api/v1/public/sites', createPublicClinicSitesRouter(db));
   app.use('/api/v1', createTenantsRouter(db));
   app.use('/api/v1/approvals', createApprovalsRouter(db, notifConfig));
   app.use('/api/v1', createProfessionalsAndUsersRouter(db));
@@ -155,6 +163,8 @@ export async function createApiApp(options: CreateAppOptions): Promise<Express> 
   );
   app.use('/api/v1', createDashboardAndAuditRouter(db));
   app.use('/api/v1/platform/billing', createPlatformBillingRouter(db));
+  app.use('/api/v1/my-subscription', createMySubscriptionRouter(db));
+  app.use('/api/v1/clinic-site', createClinicSiteManagerRouter(db));
   app.use('/api/v1', createNotificationsAndMobileRouter(db, notifConfig, options.nowFn));
 
   app.use('/api/v1', (_req, res) => {

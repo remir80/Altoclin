@@ -19,6 +19,7 @@ import { ShellLayout, type NavItem } from '../apps/web/src/components/ShellLayou
 import { AuthPages } from '../apps/web/src/pages/AuthPages.tsx';
 import { PlatformAdminView } from '../apps/web/src/pages/PlatformAdminView.tsx';
 import { PlatformBillingView } from '../apps/web/src/pages/PlatformBillingView.tsx';
+import { MySubscriptionView } from '../apps/web/src/pages/MySubscriptionView.tsx';
 import { ManagerAndApprovalsView, type ManagerSection } from '../apps/web/src/pages/ManagerAndApprovalsView.tsx';
 import { SchedulingAndReceptionView } from '../apps/web/src/pages/SchedulingAndReceptionView.tsx';
 import { PatientsView } from '../apps/web/src/pages/PatientsView.tsx';
@@ -30,6 +31,8 @@ import { PatientPortalView } from '../apps/web/src/pages/PatientPortalView.tsx';
 import { SecurityAndAuditView } from '../apps/web/src/pages/SecurityAndAuditView.tsx';
 import { EditProfileView } from '../apps/web/src/pages/EditProfileView.tsx';
 import { DocumentLibraryView, type DocumentLibrarySection } from '../apps/web/src/pages/DocumentLibraryView.tsx';
+import { PublicClinicSiteView } from '../apps/web/src/pages/PublicClinicSiteView.tsx';
+import { ClinicSiteEditorView } from '../apps/web/src/pages/ClinicSiteEditorView.tsx';
 import { BRAND_CONFIG, UserRole, type AuthUserDTO } from '@conectaclin/shared';
 
 function getNavForRole(role: UserRole): NavItem[] {
@@ -53,6 +56,7 @@ function getNavForRole(role: UserRole): NavItem[] {
             { id: 'clinic-identity', label: 'Identidade' },
             { id: 'clinic-units', label: 'Unidades' },
             { id: 'clinic-specialties', label: 'Especializações' },
+            { id: 'clinic-site', label: 'Site Público' },
           ],
         },
         {
@@ -96,6 +100,7 @@ function getNavForRole(role: UserRole): NavItem[] {
             { id: 'clinic-rules', label: 'Regras Gerais da Clínica' },
             { id: 'user-roles', label: 'Funções de Usuários' },
             { id: 'clinic-templates', label: 'Formulários Clínicos' },
+            { id: 'clinic-subscription', label: 'Meu Plano' },
           ],
         },
       ];
@@ -264,8 +269,14 @@ const MANAGER_SECTIONS: ReadonlySet<string> = new Set<ManagerSection>([
 ]);
 
 export default function App() {
+  const publicSiteMatch =
+    typeof window !== 'undefined'
+      ? window.location.pathname.match(/^\/s\/([a-z0-9-]+)\/?$/i)
+      : null;
+  const publicSiteSlug = publicSiteMatch ? publicSiteMatch[1].toLowerCase() : null;
+
   const [user, setUser] = useState<AuthUserDTO | null>(null);
-  const [booting, setBooting] = useState(true);
+  const [booting, setBooting] = useState(!publicSiteSlug);
   const [activeTab, setActiveTab] = useState('home');
   const [launchAppointmentId, setLaunchAppointmentId] = useState<string | null>(null);
   const [launchPatientId, setLaunchPatientId] = useState<string | null>(null);
@@ -320,8 +331,9 @@ export default function App() {
   };
 
   useEffect(() => {
+    if (publicSiteSlug) return;
     refreshSession();
-  }, []);
+  }, [publicSiteSlug]);
 
   const handleAuthenticated = (u: AuthUserDTO) => {
     if (!u?.activeRole) return;
@@ -350,6 +362,10 @@ export default function App() {
       showToast(err instanceof Error ? err.message : 'Erro ao alternar papel.', 'error');
     }
   };
+
+  if (publicSiteSlug) {
+    return <PublicClinicSiteView slug={publicSiteSlug} />;
+  }
 
   if (booting) {
     return (
@@ -461,6 +477,14 @@ export default function App() {
 
         {user.activeRole === UserRole.CLINIC_MANAGER && activeTab === 'clinic-templates' && (
           <SpecialtyTemplatesView onToast={showToast} />
+        )}
+
+        {user.activeRole === UserRole.CLINIC_MANAGER && activeTab === 'clinic-subscription' && (
+          <MySubscriptionView onToast={showToast} />
+        )}
+
+        {user.activeRole === UserRole.CLINIC_MANAGER && activeTab === 'clinic-site' && (
+          <ClinicSiteEditorView onToast={showToast} />
         )}
 
         {/* RECEPTION APPROVALS (Patients only) */}

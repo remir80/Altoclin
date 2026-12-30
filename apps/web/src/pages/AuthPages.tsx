@@ -155,11 +155,21 @@ export function AuthPages({ onAuthenticated }: AuthPagesProps) {
   const [resetMessage, setResetMessage] = useState<string | null>(null);
 
   useEffect(() => {
+    const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+    const requestedMode = params?.get('mode');
+    const requestedClinic = params?.get('clinic');
+    if (requestedMode === 'register') setMode('register');
+    else if (requestedMode === 'login') setMode('login');
+
     api
       .get<{ clinics: PublicClinic[] }>('/api/v1/auth/public/clinics')
       .then((res) => {
         setClinics(res.clinics);
-        if (res.clinics.length > 0 && !tenantId) setTenantId(res.clinics[0].id);
+        if (requestedClinic && res.clinics.some((c) => c.id === requestedClinic)) {
+          setTenantId(requestedClinic);
+        } else if (res.clinics.length > 0 && !tenantId) {
+          setTenantId(res.clinics[0].id);
+        }
       })
       .catch(() => {});
   }, []);
