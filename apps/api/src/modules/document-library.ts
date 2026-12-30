@@ -407,8 +407,8 @@ export function createDocumentLibraryRouter(
       [tenantId]
     );
     return {
-      fantasyName: clinic?.fantasy_name || 'G Clínica',
-      corporateName: clinic?.corporate_name || clinic?.fantasy_name || 'G Clínica',
+      fantasyName: clinic?.fantasy_name || 'GestorClin',
+      corporateName: clinic?.corporate_name || clinic?.fantasy_name || 'GestorClin',
       cnpj: clinic?.cnpj || '',
       address: clinic?.address || '',
       phone: clinic?.phone || '',
@@ -1933,7 +1933,7 @@ export function createDocumentLibraryRouter(
     const headerHtml = tplRow ? replacePlaceholders(tplRow.header_html, variables) : '';
     const footerHtml = tplRow
       ? replacePlaceholders(tplRow.footer_html, variables)
-      : `G Clínica · Verificação: ${verificationCode}`;
+      : `GestorClin · Verificação: ${verificationCode}`;
 
     let profCouncil: string | null = null;
     if (row.professional_id) {
@@ -2176,7 +2176,7 @@ export function createDocumentLibraryRouter(
 
       const d = parsed.data;
       let reauthMethod: DocumentSignatureDTO['reauthMethod'] = 'SESSION';
-      let providerName = 'G Clínica Assinatura Eletrônica';
+      let providerName = 'GestorClin Assinatura Eletrônica';
       let providerReference: string | null = null;
       let providerStatus: DocumentSignatureDTO['providerStatus'] = 'RECORDED_ELECTRONIC';
       let certificateSubject: string | null = null;
@@ -2212,7 +2212,7 @@ export function createDocumentLibraryRouter(
             code: 'SIGNATURE_REAUTH_REQUIRED',
           });
         }
-        providerName = 'G Clínica Assinatura Eletrônica Avançada (HMAC + Reautenticação)';
+        providerName = 'GestorClin Assinatura Eletrônica Avançada (HMAC + Reautenticação)';
       }
 
       // Garante PDF e hash canônico gerados antes do registro de assinatura

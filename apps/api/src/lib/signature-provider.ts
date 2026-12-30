@@ -46,7 +46,7 @@ export class UnconfiguredQualifiedSignatureProvider implements QualifiedSignatur
   async initiateOrCompleteSignature(): Promise<QualifiedSignatureChallengeResult> {
     throw new QualifiedSignatureProviderError(
       'QUALIFIED_PROVIDER_NOT_CONFIGURED',
-      'Assinatura Digital Qualificada (ICP-Brasil) exige integração com provedor certificador externo credenciado (ex.: VIDaaS, BirdID, Soluti, Certisign ou Serpro). O G Clínica não simula validade jurídica ICP-Brasil localmente. Configure QUALIFIED_SIGNATURE_PROVIDER, QUALIFIED_SIGNATURE_API_URL e QUALIFIED_SIGNATURE_API_KEY no servidor, ou utilize Assinatura Eletrônica Avançada/Simples quando legalmente aplicável.',
+      'Assinatura Digital Qualificada (ICP-Brasil) exige integração com provedor certificador externo credenciado (ex.: VIDaaS, BirdID, Soluti, Certisign ou Serpro). O GestorClin não simula validade jurídica ICP-Brasil localmente. Configure QUALIFIED_SIGNATURE_PROVIDER, QUALIFIED_SIGNATURE_API_URL e QUALIFIED_SIGNATURE_API_KEY no servidor, ou utilize Assinatura Eletrônica Avançada/Simples quando legalmente aplicável.',
       422
     );
   }

@@ -1,4 +1,4 @@
-# ConectaClin — Plataforma SaaS para Clínicas Multiprofissionais (Etapa 1 de 3)
+# GestorClin — Plataforma SaaS para Clínicas Multiprofissionais (Etapa 1 de 3)
 
 Fundação completa, funcional, modular e expansível para gestão de clínicas multiprofissionais (Psicologia, Medicina/Psiquiatria, Nutrição, Fisioterapia, Fonoaudiologia, Terapia Ocupacional e especialidades cadastráveis).
 

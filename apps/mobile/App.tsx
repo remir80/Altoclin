@@ -170,7 +170,7 @@ export default function App() {
         if (storedToken) {
           if (bioPref && bioAvail.supported && bioAvail.enrolled) {
             setBiometricLocked(true);
-            const ok = await authenticateWithBiometrics('Desbloquear G Clínica');
+            const ok = await authenticateWithBiometrics('Desbloquear GestorClin');
             if (!ok) {
               setBooting(false);
               return;
@@ -287,20 +287,20 @@ export default function App() {
         {booting ? (
           <View style={styles.center}>
             <ActivityIndicator size="large" color={MOBILE_COLORS.primary} />
-            <Text style={styles.bootText}>Conectando ao G Clínica...</Text>
+            <Text style={styles.bootText}>Conectando ao GestorClin...</Text>
           </View>
         ) : biometricLocked ? (
           <View style={styles.center}>
             <Card>
               <Text style={styles.webOnlyTitle}>Aplicativo Bloqueado por Segurança</Text>
               <Text style={styles.webOnlyText}>
-                Confirme sua biometria ou código do aparelho para acessar sua sessão G Clínica.
+                Confirme sua biometria ou código do aparelho para acessar sua sessão GestorClin.
               </Text>
               <ActionButton
                 label="Desbloquear com biometria"
                 icon="finger-print-outline"
                 onPress={async () => {
-                  const ok = await authenticateWithBiometrics('Desbloquear G Clínica');
+                  const ok = await authenticateWithBiometrics('Desbloquear GestorClin');
                   if (ok) {
                     setBiometricLocked(false);
                     const storedToken = await getSecureToken();

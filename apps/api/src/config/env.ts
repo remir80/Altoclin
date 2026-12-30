@@ -115,7 +115,7 @@ const rawEnvSchema = z
       const clean = withoutKey.replace(/^['"]|['"]$/g, '').trim().toLowerCase().replace(/[.,;]+$/, '');
       if (['true', '1', 'yes', 'sim', 'verdadeiro', 'on', 'ativo'].includes(clean)) return 'true';
       if (['false', '0', 'no', 'nao', 'não', 'falso', 'off', 'inativo'].includes(clean)) return 'false';
-      console.warn(`[G Clínica] Valor não reconhecido em SEED_DEMO_DATA ("${s}"). Usando "false" por segurança.`);
+      console.warn(`[GestorClin] Valor não reconhecido em SEED_DEMO_DATA ("${s}"). Usando "false" por segurança.`);
       return 'false';
     }, z.enum(['true', 'false']).optional()),
     GEMINI_API_KEY: z.preprocess(optionalNonEmpty, z.string().optional()),

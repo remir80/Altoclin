@@ -1,7 +1,7 @@
-# Arquitetura Mobile Multiplataforma e Sincronização — ConectaClin (Parte 5)
+# Arquitetura Mobile Multiplataforma e Sincronização — GestorClin (Parte 5)
 
 ## 1. Escolha Tecnológica e Justificativa
-O aplicativo móvel oficial do **ConectaClin** (`apps/mobile`) foi desenvolvido em **Expo (SDK 52) / React Native com TypeScript**, compartilhando o mesmo ecossistema do restante do monorepo:
+O aplicativo móvel oficial do **GestorClin** (`apps/mobile`) foi desenvolvido em **Expo (SDK 52) / React Native com TypeScript**, compartilhando o mesmo ecossistema do restante do monorepo:
 - **Base Única (Android e iOS)**: um único código em React Native gera binários nativos `.aab` (Google Play) e `.ipa` (Apple App Store) via EAS Build (`apps/mobile/eas.json`).
 - **Reutilização Real de Regras e Contratos**: tipos DTO, constantes de marca (`BRAND_CONFIG`), validadores e enumerações de `@conectaclin/shared` são importados diretamente pelo cliente mobile (`apps/mobile/src/api/client.ts`), garantindo alinhamento entre Web, Android e iOS.
 - **Banco de Dados e Backend Únicos**: o aplicativo móvel conecta-se à mesma API REST `/api/v1/*` e ao **mesmo banco PostgreSQL central**. Não foram criados bancos de dados locais espelhados ou independentes para mobile.

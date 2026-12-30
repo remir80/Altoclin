@@ -73,7 +73,7 @@ async function openDatabaseWithRetry(
       if (attempt < maxAttempts && !isNonRetryableDbError(err)) {
         const delayMs = attempt * 1500;
         console.warn(
-          `[G Clínica] Tentativa ${attempt}/${maxAttempts} de conexão com o banco falhou. Nova tentativa em ${delayMs}ms...`
+          `[GestorClin] Tentativa ${attempt}/${maxAttempts} de conexão com o banco falhou. Nova tentativa em ${delayMs}ms...`
         );
         await new Promise((resolve) => setTimeout(resolve, delayMs));
       } else {
@@ -90,7 +90,7 @@ async function startServer() {
   const listenPort = isProduction ? Number(process.env.PORT || 3000) : 3000;
 
   if (!validation.ok) {
-    console.error('[G Clínica] Configuração obrigatória ausente ou inválida:');
+    console.error('[GestorClin] Configuração obrigatória ausente ou inválida:');
     for (const issue of validation.issues) {
       console.error(`  - ${issue.variable}: ${issue.message}`);
     }
@@ -119,7 +119,7 @@ async function startServer() {
 
     await attachFrontend(app, isProduction);
     app.listen(listenPort, '0.0.0.0', () => {
-      console.log(`G Clínica aguardando configuração de ambiente em http://0.0.0.0:${listenPort}`);
+      console.log(`GestorClin aguardando configuração de ambiente em http://0.0.0.0:${listenPort}`);
     });
     return;
   }
@@ -141,7 +141,7 @@ async function startServer() {
     activeApiApp = await createApiApp({ db: activeDb, config });
   } catch (err) {
     lastDbErrorMessage = summarizeDbError(err, config.databaseDriver);
-    console.error('[G Clínica] Falha ao conectar ao banco de dados:', err instanceof Error ? err.message : err);
+    console.error('[GestorClin] Falha ao conectar ao banco de dados:', err instanceof Error ? err.message : err);
   }
 
   const app = express();
@@ -179,11 +179,11 @@ async function startServer() {
   const server = app.listen(listenPort, '0.0.0.0', () => {
     if (activeApiApp) {
       console.log(
-        `G Clínica server running on http://0.0.0.0:${listenPort} (db=${config.databaseDriver}, storage=${config.storageDriver})`
+        `GestorClin server running on http://0.0.0.0:${listenPort} (db=${config.databaseDriver}, storage=${config.storageDriver})`
       );
     } else {
       console.warn(
-        `G Clínica web server running on http://0.0.0.0:${listenPort} (API em modo 503: ${lastDbErrorMessage})`
+        `GestorClin web server running on http://0.0.0.0:${listenPort} (API em modo 503: ${lastDbErrorMessage})`
       );
     }
   });
@@ -206,7 +206,7 @@ async function startServer() {
           reconnectTimer = null;
         }
         console.log(
-          `[G Clínica] Conexão com o banco restabelecida (db=${config.databaseDriver}, storage=${config.storageDriver})`
+          `[GestorClin] Conexão com o banco restabelecida (db=${config.databaseDriver}, storage=${config.storageDriver})`
         );
       } catch (err) {
         lastDbErrorMessage = summarizeDbError(err, config.databaseDriver);
@@ -233,6 +233,6 @@ async function startServer() {
 }
 
 startServer().catch((err) => {
-  console.error('Failed to start G Clínica server:', err);
+  console.error('Failed to start GestorClin server:', err);
   process.exit(1);
 });

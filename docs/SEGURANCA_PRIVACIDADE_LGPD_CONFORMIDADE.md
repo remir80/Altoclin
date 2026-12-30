@@ -1,4 +1,4 @@
-# Segurança Mobile, Privacidade LGPD e Conformidade — ConectaClin
+# Segurança Mobile, Privacidade LGPD e Conformidade — GestorClin
 
 ## 1. Segurança do Aplicativo Móvel (`apps/mobile/src/security/`)
 - **Armazenamento Seguro de Credenciais (`expo-secure-store`)**: o token Bearer da sessão é gravado utilizando `WHEN_UNLOCKED_THIS_DEVICE_ONLY`, respaldado por Keychain (iOS) e Android Keystore. Nunca é gravado em `AsyncStorage` ou arquivos em texto claro.

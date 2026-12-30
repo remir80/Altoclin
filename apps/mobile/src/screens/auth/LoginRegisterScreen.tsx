@@ -211,7 +211,7 @@ export function LoginRegisterScreen({
           <Ionicons name="leaf" size={26} color={MOBILE_COLORS.white} />
         </View>
         <View style={styles.brandCopy}>
-          <Text style={styles.brandTitle}>G Clínica</Text>
+          <Text style={styles.brandTitle}>GestorClin</Text>
           <Text style={styles.brandSubtitle}>Clínica Multiprofissional · Web & Mobile Integrados</Text>
         </View>
         <TouchableOpacity
@@ -242,7 +242,7 @@ export function LoginRegisterScreen({
 
       {tab === 'LOGIN' ? (
         <Card>
-          <Text style={styles.sectionTitle}>Acesso Seguro ao G Clínica</Text>
+          <Text style={styles.sectionTitle}>Acesso Seguro ao GestorClin</Text>
           <Text style={styles.sectionDesc}>
             Mesmo login, credenciais e banco PostgreSQL da versão web. Tokens armazenados em enclave seguro do aparelho.
           </Text>
@@ -486,7 +486,7 @@ export function LoginRegisterScreen({
 
       <BottomSheetModal
         visible={serverSheetOpen}
-        title="Servidor Backend G Clínica"
+        title="Servidor Backend GestorClin"
         subtitle="Para testes em dispositivo físico com Expo Go, informe a URL acessível na rede ou HTTPS da clínica."
         onClose={() => setServerSheetOpen(false)}
       >

@@ -1,4 +1,4 @@
-# Arquitetura de Notificações, Lembretes e WhatsApp Business — ConectaClin
+# Arquitetura de Notificações, Lembretes e WhatsApp Business — GestorClin
 
 ## 1. Canais Suportados
 O motor unificado (`apps/api/src/lib/notifications.ts`) despacha eventos operacionais pelos canais configurados pela clínica (`clinic_notification_channels`), respeitando individualmente o consentimento LGPD do destinatário (`notification_preferences`):

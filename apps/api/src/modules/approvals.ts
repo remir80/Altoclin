@@ -216,7 +216,7 @@ export function createApprovalsRouter(db: AppDatabase, notifCfg?: NotificationRu
             title: decision === 'APPROVE' ? 'Cadastro aprovado!' : 'Cadastro não aprovado',
             message:
               decision === 'APPROVE'
-                ? 'Seu acesso ao portal e aplicativo G Clínica foi liberado pela equipe da clínica.'
+                ? 'Seu acesso ao portal e aplicativo GestorClin foi liberado pela equipe da clínica.'
                 : `Seu cadastro não foi aprovado pela administração. ${reviewNotes ? `Observação: ${reviewNotes}` : 'Entre em contato com a clínica.'}`,
           },
           notifCfg

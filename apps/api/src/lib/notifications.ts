@@ -183,7 +183,7 @@ export async function createNotification(
   const finalTitle = safeCheck.safe ? safeCheck.title : 'Atualização operacional';
   const finalMessage = safeCheck.safe
     ? safeCheck.message
-    : 'Você possui uma nova atualização administrativa. Acesse o aplicativo G Clínica para visualizar.';
+    : 'Você possui uma nova atualização administrativa. Acesse o aplicativo GestorClin para visualizar.';
 
   const id = crypto.randomUUID();
   await db.execute(

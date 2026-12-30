@@ -770,7 +770,7 @@ export function RichDocumentEditor({
                       className="pt-3 border-t border-[#EEF3F0] text-center text-[11px] text-[#68756F]"
                       dangerouslySetInnerHTML={{
                         __html: replacePreviewPlaceholders(
-                          footerHtml || 'Documento emitido pelo G Clínica · {{documento.data_atual}}',
+                          footerHtml || 'Documento emitido pelo GestorClin · {{documento.data_atual}}',
                           clinic,
                           resolvedVariables
                         ),

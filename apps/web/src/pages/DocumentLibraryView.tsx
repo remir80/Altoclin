@@ -668,8 +668,8 @@ export function DocumentLibraryView({
   }
 
   const clinicBranding: EditorClinicBranding = context?.clinic || {
-    fantasyName: 'G Clínica',
-    corporateName: 'G Clínica Saúde',
+    fantasyName: 'GestorClin',
+    corporateName: 'GestorClin Saúde',
     cnpj: '',
     address: '',
     phone: '',

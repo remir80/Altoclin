@@ -1,6 +1,6 @@
-# ConectaClin Mobile (Expo / React Native — Android e iOS)
+# GestorClin Mobile (Expo / React Native — Android e iOS)
 
-Aplicativo móvel oficial do **ConectaClin**, construído com **Expo (SDK 52) / React Native + TypeScript**, conectado exatamente à **mesma API REST (`/api/v1/*`) e ao mesmo banco de dados PostgreSQL** utilizados pela versão web.
+Aplicativo móvel oficial do **GestorClin**, construído com **Expo (SDK 52) / React Native + TypeScript**, conectado exatamente à **mesma API REST (`/api/v1/*`) e ao mesmo banco de dados PostgreSQL** utilizados pela versão web.
 
 ## Perfis e Escopo Mobile
 - **Paciente**: login, autocadastro, consulta de status de aprovação, perfil, agendamentos, reagendamento/cancelamento conforme política da clínica, profissionais da clínica, visualização e verificação criptográfica de documentos liberados, notificações e preferências de privacidade LGPD.

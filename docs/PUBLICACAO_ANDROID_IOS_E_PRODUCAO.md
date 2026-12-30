@@ -1,4 +1,4 @@
-# Guia de Produção, Backup e Publicação Android / iOS — ConectaClin
+# Guia de Produção, Backup e Publicação Android / iOS — GestorClin
 
 ## 1. Requisitos de Backend em Produção
 1. **Banco de Dados PostgreSQL Único**:

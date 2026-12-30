@@ -1,4 +1,4 @@
-// ConectaClin — Schema Relacional PostgreSQL (Supabase / Prisma)
+// GestorClin — Schema Relacional PostgreSQL (Supabase / Prisma)
 // Mapeado integralmente para as tabelas e colunas snake_case utilizadas pela API.
 
 generator client {

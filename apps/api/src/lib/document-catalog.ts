@@ -325,7 +325,7 @@ export async function ensureStandardDocumentTemplatesForTenant(
          version, status, is_configurable, requires_signature, recommended_signature_level,
          legal_validation_status, legal_validation_notes, validated_by_name, validated_at,
          header_html, body_html, footer_html, page_config_json, last_autosaved_at, created_at, updated_at
-       ) VALUES (?, ?, 'STANDARD', ?, ?, ?, ?, ?, ?, '[]', 'system', NULL, 'Biblioteca Padronizada G Clínica', 1, ?, 1, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, NULL, ?, ?)`,
+       ) VALUES (?, ?, 'STANDARD', ?, ?, ?, ?, ?, ?, '[]', 'system', NULL, 'Biblioteca Padronizada GestorClin', 1, ?, 1, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, NULL, ?, ?)`,
       [
         templateId,
         tenantId,
@@ -354,7 +354,7 @@ export async function ensureStandardDocumentTemplatesForTenant(
       `INSERT INTO document_template_versions (
          id, tenant_id, template_id, version, change_type, changed_by_user_id, changed_by_name,
          change_summary, snapshot_json, created_at
-       ) VALUES (?, ?, ?, 1, 'PUBLISHED', 'system', 'Biblioteca Padronizada G Clínica', ?, ?, ?)`,
+       ) VALUES (?, ?, ?, 1, 'PUBLISHED', 'system', 'Biblioteca Padronizada GestorClin', ?, ?, ?)`,
       [
         versionId,
         tenantId,

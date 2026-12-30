@@ -410,7 +410,7 @@ export function PatientPortalView({ user, section, onNavigate, onToast }: Patien
     );
   }
 
-  // HOME — Layout fiel à referência visual ConectaClin
+  // HOME — Layout fiel à referência visual GestorClin
   const year = calMonth.getFullYear();
   const month = calMonth.getMonth();
   const firstWeekday = new Date(year, month, 1).getDay();

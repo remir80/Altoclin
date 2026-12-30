@@ -58,7 +58,7 @@ export const INITIAL_SYNC_STATE: SyncRuntimeState = {
 };
 
 /**
- * Política estrita ConectaClin Parte 5:
+ * Política estrita GestorClin Parte 5:
  * Nenhuma gravação de áudio clínico ou edição de prontuário é permitida offline
  * sem arquitetura validada de proteção local e reconciliação criptográfica.
  */

@@ -294,7 +294,7 @@ export function EditProfileView({
             type="text"
             readOnly
             disabled
-            value={clinicName || 'Plataforma G Clínica'}
+            value={clinicName || 'Plataforma GestorClin'}
             className={`${inputClassName} bg-[#F3F6F5] text-[#68756F] cursor-not-allowed`}
           />
         </FormField>
