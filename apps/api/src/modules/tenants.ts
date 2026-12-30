@@ -481,6 +481,55 @@ export function createTenantsRouter(db: AppDatabase): Router {
     })
   );
 
+  // Platform Admin: excluir clínica permanentemente (com auditoria prévia e proteção a admins globais)
+  router.delete(
+    '/platform/clinics/:clinicId',
+    requirePermission(db, 'platform:tenants:manage'),
+    asyncRoute(async (req: AuthedRequest, res) => {
+      const { clinicId } = req.params;
+      const clinic = await db.queryOne<{ id: string; fantasy_name: string; cnpj: string }>(
+        'SELECT id, fantasy_name, cnpj FROM clinics WHERE id = ?',
+        [clinicId]
+      );
+      if (!clinic) return res.status(404).json({ error: 'Clínica não encontrada.' });
+
+      await withTransaction(db, async (tx) => {
+        const tenantUsers = await tx.queryAll<{ id: string }>(
+          'SELECT id FROM users WHERE tenant_id = ?',
+          [clinicId]
+        );
+        const platformAdminRows = await tx.queryAll<{ user_id: string }>(
+          `SELECT user_id FROM user_roles WHERE role = 'PLATFORM_ADMIN'`
+        );
+        const platformAdminIds = new Set(platformAdminRows.map((r) => r.user_id));
+
+        for (const u of tenantUsers) {
+          if (platformAdminIds.has(u.id)) continue;
+          await tx.execute('DELETE FROM sessions WHERE user_id = ?', [u.id]);
+          await tx.execute('DELETE FROM password_reset_tokens WHERE user_id = ?', [u.id]);
+          await tx.execute('DELETE FROM email_verification_tokens WHERE user_id = ?', [u.id]);
+          await tx.execute('DELETE FROM user_roles WHERE user_id = ?', [u.id]);
+          await tx.execute('DELETE FROM users WHERE id = ?', [u.id]);
+        }
+
+        await tx.execute('DELETE FROM clinics WHERE id = ?', [clinicId]);
+
+        await recordAudit(tx, {
+          tenantId: null,
+          actorUserId: req.auth!.userId,
+          actorRole: req.auth!.activeRole,
+          action: 'CLINIC_DELETED_BY_PLATFORM',
+          resourceType: 'CLINIC',
+          resourceId: clinicId,
+          outcome: 'ALLOWED',
+          details: { fantasyName: clinic.fantasy_name, cnpj: clinic.cnpj },
+        });
+      });
+
+      res.json({ message: `Clínica "${clinic.fantasy_name}" excluída com sucesso.` });
+    })
+  );
+
   // Platform Admin: ativar clínica em 1 clique (e opcionalmente liberar gestores pendentes)
   router.post(
     '/platform/clinics/:clinicId/activate',

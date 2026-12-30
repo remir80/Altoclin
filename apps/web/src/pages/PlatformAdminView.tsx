@@ -4,14 +4,18 @@ import {
   BarChart3,
   Building2,
   CheckCircle2,
+  ChevronDown,
   Copy,
+  FlaskConical,
   KeyRound,
   LockOpen,
+  PauseCircle,
   Pencil,
   Plus,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
+  Trash2,
   UserCheck,
   UserPlus,
   Users,
@@ -152,8 +156,8 @@ interface ClinicDetailPayload {
 
 const SUBSCRIPTION_LABELS: Record<string, string> = {
   ACTIVE: 'Ativa',
-  TRIAL: 'Trial',
-  PAST_DUE: 'Pendente / Atraso',
+  TRIAL: 'Teste',
+  PAST_DUE: 'Em atraso',
   SUSPENDED: 'Suspensa',
 };
 
@@ -280,6 +284,25 @@ export function PlatformAdminView({ onToast }: { onToast: (msg: string, type?: '
   // Reject registration modal
   const [rejectTarget, setRejectTarget] = useState<RegistrationRow | null>(null);
   const [rejectNotes, setRejectNotes] = useState('');
+
+  // Unified clinic action dropdown & delete modal
+  const [openMenuClinicId, setOpenMenuClinicId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ClinicRow | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  useEffect(() => {
+    if (!openMenuClinicId) return;
+    const handleClickOutside = () => setOpenMenuClinicId(null);
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenMenuClinicId(null);
+    };
+    window.addEventListener('click', handleClickOutside);
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      window.removeEventListener('click', handleClickOutside);
+      window.removeEventListener('keydown', handleEsc);
+    };
+  }, [openMenuClinicId]);
 
   const loadCore = async (silent = false) => {
     if (silent) setRefreshing(true);
@@ -492,6 +515,21 @@ export function PlatformAdminView({ onToast }: { onToast: (msg: string, type?: '
     }
   };
 
+  const handleDeleteClinic = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      const res = await api.delete<{ message: string }>(`/api/v1/platform/clinics/${deleteTarget.id}`);
+      onToast(res.message);
+      setDeleteTarget(null);
+      refreshAll();
+    } catch (err: unknown) {
+      onToast(err instanceof Error ? err.message : 'Erro ao excluir clínica.', 'error');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   const handleIssueResetToken = async (userId: string, userName: string, userEmail: string) => {
     try {
       const res = await api.post<{
@@ -613,76 +651,76 @@ export function PlatformAdminView({ onToast }: { onToast: (msg: string, type?: '
   const totalResetsAndLocks = resetRequests.length + Number(metrics.lockedUsers ?? 0);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {/* Privacy boundary banner */}
-      <div className="bg-white rounded-2xl border border-[#E3EAE6] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-[#E8F3EE] text-[#134E52] flex items-center justify-center shrink-0">
-            <ShieldAlert className="w-5 h-5" />
+      <div className="bg-white rounded-2xl border border-[#E3EAE6] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-8 h-8 rounded-xl bg-[#E8F3EE] text-[#134E52] flex items-center justify-center shrink-0">
+            <ShieldAlert className="w-4 h-4" />
           </div>
-          <div className="text-xs text-[#26332E]">
+          <div className="text-xs text-[#26332E] min-w-0">
             <p className="font-semibold">Governança SaaS com Isolamento de Prontuários</p>
-            <p className="text-[#68756F]">
-              O administrador da plataforma gerencia clínicas, assinaturas, ativações e acessos, sem acesso a prontuários ou dados clínicos.
+            <p className="text-[#68756F] truncate">
+              O administrador gerencia clínicas, assinaturas, ativações e acessos, sem acesso a prontuários ou dados clínicos.
             </p>
           </div>
         </div>
-        <Button variant="secondary" size="sm" onClick={refreshAll} disabled={refreshing}>
+        <Button variant="secondary" size="sm" onClick={refreshAll} disabled={refreshing} className="shrink-0">
           <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
           <span>Atualizar</span>
         </Button>
       </div>
 
       {/* Expanded KPI Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <div className="bg-white rounded-2xl border border-[#E3EAE6] p-5">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="bg-white rounded-2xl border border-[#E3EAE6] px-4 py-3.5">
           <div className="flex items-center justify-between">
-            <p className="text-xs text-[#68756F]">Clínicas cadastradas</p>
+            <p className="text-xs font-medium text-[#68756F]">Clínicas cadastradas</p>
             <Building2 className="w-4 h-4 text-[#388D72]" />
           </div>
-          <p className="font-display text-2xl font-bold text-[#134E52] mt-1 tabular-nums">
+          <p className="font-display text-2xl font-bold text-[#134E52] mt-1 tabular-nums leading-tight">
             {metrics.totalClinics ?? 0}
           </p>
-          <p className="text-[11px] text-[#68756F] mt-1 tabular-nums">
-            +{metrics.newClinics30d ?? 0} nos últimos 30 dias · {metrics.totalUnits ?? 0} unidades
+          <p className="text-[11px] text-[#68756F] mt-1 tabular-nums truncate">
+            +{metrics.newClinics30d ?? 0} em 30 dias · {metrics.totalUnits ?? 0} unid.
           </p>
         </div>
 
-        <div className="bg-white rounded-2xl border border-[#E3EAE6] p-5">
+        <div className="bg-white rounded-2xl border border-[#E3EAE6] px-4 py-3.5">
           <div className="flex items-center justify-between">
-            <p className="text-xs text-[#68756F]">Assinaturas ativas</p>
+            <p className="text-xs font-medium text-[#68756F]">Assinaturas ativas</p>
             <CheckCircle2 className="w-4 h-4 text-[#388D72]" />
           </div>
-          <p className="font-display text-2xl font-bold text-[#134E52] mt-1 tabular-nums">
+          <p className="font-display text-2xl font-bold text-[#134E52] mt-1 tabular-nums leading-tight">
             {metrics.activeClinics ?? 0}
           </p>
-          <p className="text-[11px] text-[#68756F] mt-1 tabular-nums">
-            {metrics.trialClinics ?? 0} trial · {metrics.pastDueClinics ?? 0} atraso · {metrics.suspendedClinics ?? 0} susp.
+          <p className="text-[11px] text-[#68756F] mt-1 tabular-nums truncate">
+            {metrics.trialClinics ?? 0} teste · {metrics.pastDueClinics ?? 0} atraso · {metrics.suspendedClinics ?? 0} susp.
           </p>
         </div>
 
-        <div className="bg-white rounded-2xl border border-[#E3EAE6] p-5">
+        <div className="bg-white rounded-2xl border border-[#E3EAE6] px-4 py-3.5">
           <div className="flex items-center justify-between">
-            <p className="text-xs text-[#68756F]">Usuários na plataforma</p>
+            <p className="text-xs font-medium text-[#68756F]">Usuários na plataforma</p>
             <Users className="w-4 h-4 text-[#388D72]" />
           </div>
-          <p className="font-display text-2xl font-bold text-[#134E52] mt-1 tabular-nums">
+          <p className="font-display text-2xl font-bold text-[#134E52] mt-1 tabular-nums leading-tight">
             {metrics.totalUsers ?? 0}
           </p>
-          <p className="text-[11px] text-[#68756F] mt-1 tabular-nums">
-            {metrics.activeUsers ?? 0} ativos · {metrics.totalProfessionals ?? 0} prof. · {metrics.mfaUsers ?? 0} com MFA
+          <p className="text-[11px] text-[#68756F] mt-1 tabular-nums truncate">
+            {metrics.activeUsers ?? 0} ativos · {metrics.totalProfessionals ?? 0} prof. · {metrics.mfaUsers ?? 0} MFA
           </p>
         </div>
 
-        <div className="bg-white rounded-2xl border border-[#E3EAE6] p-5">
+        <div className="bg-white rounded-2xl border border-[#E3EAE6] px-4 py-3.5">
           <div className="flex items-center justify-between">
-            <p className="text-xs text-[#68756F]">Pendências & Acessos</p>
+            <p className="text-xs font-medium text-[#68756F]">Pendências & Acessos</p>
             <KeyRound className="w-4 h-4 text-[#C58A32]" />
           </div>
-          <p className="font-display text-2xl font-bold text-[#134E52] mt-1 tabular-nums">
+          <p className="font-display text-2xl font-bold text-[#134E52] mt-1 tabular-nums leading-tight">
             {(metrics.pendingRegistrations ?? 0) + (metrics.pendingPasswordResets ?? 0) + (metrics.lockedUsers ?? 0)}
           </p>
-          <p className="text-[11px] text-[#68756F] mt-1 tabular-nums">
+          <p className="text-[11px] text-[#68756F] mt-1 tabular-nums truncate">
             {metrics.pendingRegistrations ?? 0} cadastros · {metrics.pendingPasswordResets ?? 0} senhas · {metrics.lockedUsers ?? 0} bloq.
           </p>
         </div>
@@ -729,32 +767,35 @@ export function PlatformAdminView({ onToast }: { onToast: (msg: string, type?: '
 
       {/* TAB 1: CLÍNICAS */}
       {activeTab === 'clinics' && (
-        <div className="bg-white rounded-2xl border border-[#E3EAE6] overflow-hidden">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 px-6 py-4 border-b border-[#E3EAE6]">
-            <div>
-              <h2 className="text-base font-semibold text-[#26332E]">Clínicas Multiempresa (Tenants)</h2>
+        <div className="bg-white rounded-2xl border border-[#E3EAE6]">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 px-5 py-3.5 border-b border-[#E3EAE6]">
+            <div className="min-w-0">
+              <h2 className="text-[15px] font-semibold text-[#26332E]">Clínicas Multiempresa (Tenants)</h2>
               <p className="text-xs text-[#68756F]">Cada clínica opera com isolamento lógico garantido no backend.</p>
             </div>
-            <div className="flex flex-wrap items-center gap-2.5">
-              <select
-                aria-label="Filtrar clínicas por assinatura"
-                value={clinicStatusFilter}
-                onChange={(e) => setClinicStatusFilter(e.target.value)}
-                className="px-3 py-2 text-xs bg-[#F8FAF9] border border-[#DCE5E0] rounded-xl focus:outline-none focus:border-[#388D72]"
-              >
-                <option value="ALL">Todos os status</option>
-                {Object.values(SubscriptionStatus).map((st) => (
-                  <option key={st} value={st}>
-                    {SUBSCRIPTION_LABELS[st] || st}
-                  </option>
-                ))}
-              </select>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className="relative">
+                <select
+                  aria-label="Filtrar clínicas por assinatura"
+                  value={clinicStatusFilter}
+                  onChange={(e) => setClinicStatusFilter(e.target.value)}
+                  className="appearance-none pl-3 pr-8 py-2 text-xs bg-[#F8FAF9] border border-[#DCE5E0] rounded-xl text-[#26332E] focus:outline-none focus:border-[#388D72] cursor-pointer"
+                >
+                  <option value="ALL">Todos os status</option>
+                  {Object.values(SubscriptionStatus).map((st) => (
+                    <option key={st} value={st}>
+                      {SUBSCRIPTION_LABELS[st] || st}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown className="w-3.5 h-3.5 text-[#68756F] pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
+              </div>
               <input
                 type="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Filtrar por nome, CNPJ ou gestor..."
-                className="px-3.5 py-2 text-xs bg-[#F8FAF9] border border-[#DCE5E0] rounded-xl focus:outline-none focus:border-[#388D72] w-56"
+                className="px-3.5 py-2 text-xs bg-[#F8FAF9] border border-[#DCE5E0] rounded-xl focus:outline-none focus:border-[#388D72] w-52"
               />
               <Button onClick={() => setCreateOpen(true)} size="sm">
                 <Plus className="w-4 h-4" />
@@ -774,25 +815,27 @@ export function PlatformAdminView({ onToast }: { onToast: (msg: string, type?: '
               />
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
+            <div className="overflow-x-auto lg:overflow-visible">
+              <table className="w-full lg:table-fixed text-left border-collapse">
                 <thead>
-                  <tr className="border-b border-[#EEF3F0] text-[11px] font-semibold text-[#68756F]">
-                    <th className="py-3 px-5">Clínica</th>
-                    <th className="py-3 px-4">CNPJ</th>
-                    <th className="py-3 px-4">Estrutura & Pendências</th>
-                    <th className="py-3 px-4">Cadastro</th>
-                    <th className="py-3 px-4">Assinatura SaaS</th>
-                    <th className="py-3 px-5 text-right">Ações</th>
+                  <tr className="border-b border-[#EEF3F0] text-[11px] font-semibold uppercase tracking-wide text-[#68756F]">
+                    <th className="py-2.5 px-5 lg:w-[36%]">Clínica</th>
+                    <th className="py-2.5 px-3 lg:w-[17%]">CNPJ</th>
+                    <th className="py-2.5 px-3 lg:w-[15%]">Estrutura</th>
+                    <th className="py-2.5 px-3 lg:w-[10%]">Cadastro</th>
+                    <th className="py-2.5 px-3 lg:w-[10%]">Status</th>
+                    <th className="py-2.5 px-5 lg:w-[12%] text-right">Ações</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#EEF3F0] text-sm">
-                  {filteredClinics.map((c) => {
+                  {filteredClinics.map((c, idx) => {
                     const firstMgr = c.managers[0];
+                    const menuOpen = openMenuClinicId === c.id;
+                    const openUpward = filteredClinics.length > 2 && idx >= filteredClinics.length - 1;
                     return (
                       <tr key={c.id} className="hover:bg-[#F8FAF9] transition-colors">
-                        <td className="py-3.5 px-5">
-                          <div className="flex items-center gap-3">
+                        <td className="py-3 px-5">
+                          <div className="flex items-center gap-3 min-w-0">
                             {c.logoUrl ? (
                               <img
                                 src={c.logoUrl}
@@ -821,17 +864,20 @@ export function PlatformAdminView({ onToast }: { onToast: (msg: string, type?: '
                             </div>
                           </div>
                         </td>
-                        <td className="py-3.5 px-4 font-mono text-xs text-[#26332E] tabular-nums whitespace-nowrap">
+                        <td className="py-3 px-3 font-mono text-xs text-[#26332E] tabular-nums whitespace-nowrap">
                           {c.cnpj}
                         </td>
-                        <td className="py-3.5 px-4 text-xs text-[#68756F] tabular-nums">
-                          <p>
-                            {c.unitsCount} unid. · {c.professionalsCount} prof. · {c.usersCount} usuár.
+                        <td className="py-3 px-3 text-xs text-[#68756F] tabular-nums leading-snug">
+                          <p className="whitespace-nowrap">
+                            {c.unitsCount} unid. · {c.professionalsCount} prof.
+                          </p>
+                          <p className="whitespace-nowrap">
+                            {c.usersCount} {c.usersCount === 1 ? 'usuário' : 'usuários'}
                           </p>
                           {(c.pendingRegistrationsCount > 0 || c.pendingResetsCount > 0 || c.lockedUsersCount > 0) && (
-                            <p className="text-[11px] text-[#C58A32] font-medium mt-0.5">
+                            <p className="text-[11px] text-[#C58A32] font-medium truncate">
                               {[
-                                c.pendingRegistrationsCount > 0 ? `${c.pendingRegistrationsCount} autocad. pend.` : '',
+                                c.pendingRegistrationsCount > 0 ? `${c.pendingRegistrationsCount} autocad.` : '',
                                 c.pendingResetsCount > 0 ? `${c.pendingResetsCount} senha(s)` : '',
                                 c.lockedUsersCount > 0 ? `${c.lockedUsersCount} bloq.` : '',
                               ]
@@ -840,41 +886,103 @@ export function PlatformAdminView({ onToast }: { onToast: (msg: string, type?: '
                             </p>
                           )}
                         </td>
-                        <td className="py-3.5 px-4 text-xs text-[#68756F] tabular-nums whitespace-nowrap">
+                        <td className="py-3 px-3 text-xs text-[#68756F] tabular-nums whitespace-nowrap">
                           {formatDateBR(c.createdAt)}
                         </td>
-                        <td className="py-3.5 px-4 whitespace-nowrap">
-                          <div className="flex items-center gap-2">
-                            <StatusIndicator tone={subscriptionTone(c.subscriptionStatus)} label={c.subscriptionStatus} />
-                            <select
-                              aria-label={`Alterar assinatura de ${c.fantasyName}`}
-                              value={c.subscriptionStatus}
-                              onChange={(e) => handleSubscriptionChange(c.id, e.target.value)}
-                              className="text-xs border border-[#DCE5E0] rounded-lg px-2 py-1 bg-white"
-                            >
-                              {Object.values(SubscriptionStatus).map((st) => (
-                                <option key={st} value={st}>
-                                  {st}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
+                        <td className="py-3 px-3 whitespace-nowrap">
+                          <StatusIndicator
+                            tone={subscriptionTone(c.subscriptionStatus)}
+                            label={SUBSCRIPTION_LABELS[c.subscriptionStatus] || c.subscriptionStatus}
+                          />
                         </td>
-                        <td className="py-3.5 px-5 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center gap-1.5">
-                            {c.subscriptionStatus !== SubscriptionStatus.ACTIVE && (
-                              <Button size="sm" onClick={() => handleActivateClinic(c)}>
-                                <CheckCircle2 className="w-3.5 h-3.5" />
-                                <span>Ativar</span>
-                              </Button>
+                        <td className="py-3 px-5 text-right whitespace-nowrap">
+                          <div className="relative inline-block text-left">
+                            <button
+                              type="button"
+                              aria-haspopup="menu"
+                              aria-expanded={menuOpen}
+                              aria-label={`Ações para ${c.fantasyName}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setOpenMenuClinicId((prev) => (prev === c.id ? null : c.id));
+                              }}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#134E52] bg-white border border-[#DCE5E0] rounded-xl hover:bg-[#F3F7F5] hover:border-[#388D72] transition-colors cursor-pointer"
+                            >
+                              <span>Opções</span>
+                              <ChevronDown className={`w-3.5 h-3.5 transition-transform ${menuOpen ? 'rotate-180' : ''}`} />
+                            </button>
+
+                            {menuOpen && (
+                              <div
+                                role="menu"
+                                onClick={(e) => e.stopPropagation()}
+                                className={`absolute right-0 w-44 rounded-xl bg-white border border-[#DCE5E0] shadow-lg py-1 z-30 ${
+                                  openUpward ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
+                                }`}
+                              >
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  onClick={() => {
+                                    setOpenMenuClinicId(null);
+                                    handleActivateClinic(c);
+                                  }}
+                                  className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#26332E] hover:bg-[#E8F3EE] hover:text-[#134E52] flex items-center gap-2.5 cursor-pointer"
+                                >
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-[#388D72]" />
+                                  <span>Ativar</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  onClick={() => {
+                                    setOpenMenuClinicId(null);
+                                    handleSubscriptionChange(c.id, SubscriptionStatus.SUSPENDED);
+                                  }}
+                                  className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#26332E] hover:bg-[#FDF4EC] hover:text-[#B4691E] flex items-center gap-2.5 cursor-pointer"
+                                >
+                                  <PauseCircle className="w-3.5 h-3.5 text-[#C58A32]" />
+                                  <span>Suspender</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  onClick={() => {
+                                    setOpenMenuClinicId(null);
+                                    handleSubscriptionChange(c.id, SubscriptionStatus.TRIAL);
+                                  }}
+                                  className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#26332E] hover:bg-[#F3F7F5] hover:text-[#134E52] flex items-center gap-2.5 cursor-pointer"
+                                >
+                                  <FlaskConical className="w-3.5 h-3.5 text-[#388D72]" />
+                                  <span>Teste</span>
+                                </button>
+                                <div className="my-1 border-t border-[#EEF3F0]" />
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  onClick={() => {
+                                    setOpenMenuClinicId(null);
+                                    openEditClinic(c, 'data');
+                                  }}
+                                  className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#26332E] hover:bg-[#F3F7F5] hover:text-[#134E52] flex items-center gap-2.5 cursor-pointer"
+                                >
+                                  <Pencil className="w-3.5 h-3.5 text-[#134E52]" />
+                                  <span>Editar</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  onClick={() => {
+                                    setOpenMenuClinicId(null);
+                                    setDeleteTarget(c);
+                                  }}
+                                  className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#C45151] hover:bg-[#FDF2F2] flex items-center gap-2.5 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5 text-[#C45151]" />
+                                  <span>Excluir</span>
+                                </button>
+                              </div>
                             )}
-                            <Button variant="secondary" size="sm" onClick={() => openEditClinic(c, 'data')}>
-                              <Pencil className="w-3.5 h-3.5" />
-                              <span>Editar</span>
-                            </Button>
-                            <Button variant="ghost" size="sm" onClick={() => openEditClinic(c, 'managers')}>
-                              <UserPlus className="w-3.5 h-3.5" />
-                            </Button>
                           </div>
                         </td>
                       </tr>
@@ -2030,6 +2138,30 @@ export function PlatformAdminView({ onToast }: { onToast: (msg: string, type?: '
               onClick={() => rejectTarget && handleReviewRegistration(rejectTarget, 'REJECT', rejectNotes)}
             >
               Confirmar rejeição
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Delete Clinic Confirmation Modal */}
+      <Modal
+        open={Boolean(deleteTarget)}
+        onClose={() => !deleting && setDeleteTarget(null)}
+        title="Excluir clínica"
+        subtitle={deleteTarget ? `${deleteTarget.fantasyName} · CNPJ ${deleteTarget.cnpj}` : ''}
+        maxWidth="sm"
+      >
+        <div className="space-y-4">
+          <p className="text-xs text-[#26332E] leading-relaxed">
+            Esta ação é <strong>permanente</strong> e removerá a clínica, suas unidades, usuários vinculados e todos os dados isolados deste ambiente. Deseja realmente excluir?
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={() => setDeleteTarget(null)} disabled={deleting}>
+              Cancelar
+            </Button>
+            <Button type="button" variant="danger" onClick={handleDeleteClinic} disabled={deleting}>
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>{deleting ? 'Excluindo...' : 'Excluir clínica'}</span>
             </Button>
           </div>
         </div>
