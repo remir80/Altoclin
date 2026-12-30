@@ -17,6 +17,11 @@ import { createClinicalRouter } from './modules/clinical.ts';
 import { createVoiceAnamnesisRouter } from './modules/voice-anamnesis.ts';
 import { createDocumentLibraryRouter } from './modules/document-library.ts';
 import { createDashboardAndAuditRouter } from './modules/audit-and-dashboard.ts';
+import { createPlatformBillingRouter } from './modules/platform-billing.ts';
+import {
+  enforceOverdueSubscriptions,
+  ensureDefaultPlatformPlans,
+} from './lib/platform-billing.ts';
 import {
   createNotificationsAndMobileRouter,
   createWhatsAppWebhookRouter,
@@ -46,6 +51,20 @@ export async function createApiApp(options: CreateAppOptions): Promise<Express> 
   const shouldSeed = !skipSeed && (config ? config.seedDemoData : true);
   if (shouldSeed) {
     await seedIfEmpty(db);
+  }
+  await ensureDefaultPlatformPlans(db);
+  await enforceOverdueSubscriptions(db).catch((err) => {
+    console.warn('[GestorClin] Falha ao verificar assinaturas vencidas na inicialização:', err);
+  });
+
+  // Verificação automática periódica de inadimplência (15 min), sem impedir encerramento de testes/processo
+  const billingTimer = setInterval(() => {
+    void enforceOverdueSubscriptions(db).catch((err) => {
+      console.warn('[GestorClin] Falha na verificação automática de cobranças:', err);
+    });
+  }, 15 * 60_000);
+  if (typeof billingTimer.unref === 'function') {
+    billingTimer.unref();
   }
 
   const storage = options.storage ?? (config ? createStorageAdapter(config) : undefined);
@@ -135,6 +154,7 @@ export async function createApiApp(options: CreateAppOptions): Promise<Express> 
     })
   );
   app.use('/api/v1', createDashboardAndAuditRouter(db));
+  app.use('/api/v1/platform/billing', createPlatformBillingRouter(db));
   app.use('/api/v1', createNotificationsAndMobileRouter(db, notifConfig, options.nowFn));
 
   app.use('/api/v1', (_req, res) => {

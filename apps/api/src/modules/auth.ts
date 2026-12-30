@@ -258,8 +258,10 @@ export function createAuthRouter(db: AppDatabase, cfg: AuthRouterConfig = {}): R
         mfa_secret: string | null;
         failed_login_attempts: number;
         locked_until: string | null;
+        clinic_subscription_status: string | null;
       }>(
-        `SELECT u.*, c.fantasy_name AS clinic_name, c.logo_url AS clinic_logo_url, c.slogan AS clinic_slogan
+        `SELECT u.*, c.fantasy_name AS clinic_name, c.logo_url AS clinic_logo_url, c.slogan AS clinic_slogan,
+                c.subscription_status AS clinic_subscription_status
          FROM users u
          LEFT JOIN clinics c ON c.id = u.tenant_id
          WHERE LOWER(u.email) = ?`,
@@ -392,6 +394,28 @@ export function createAuthRouter(db: AppDatabase, cfg: AuthRouterConfig = {}): R
       ]);
       const roles = roleRows.map((r) => r.role);
       const activeRole = roles[0];
+
+      if (
+        !roles.includes(UserRole.PLATFORM_ADMIN) &&
+        user.tenant_id &&
+        user.clinic_subscription_status === 'SUSPENDED'
+      ) {
+        await recordAudit(db, {
+          tenantId: user.tenant_id,
+          actorUserId: user.id,
+          actorRole: activeRole,
+          action: 'LOGIN_BLOCKED_CLINIC_SUSPENDED',
+          resourceType: 'CLINIC',
+          resourceId: user.tenant_id,
+          outcome: 'DENIED',
+          ipAddress: req.ip,
+        });
+        return res.status(403).json({
+          error:
+            'O acesso desta clínica está temporariamente suspenso por pendência financeira ou administrativa. Entre em contato com a administração do GestorClin.',
+          code: 'CLINIC_SUSPENDED',
+        });
+      }
 
       const sessionToken = generateOpaqueToken(32);
       const csrfToken = generateOpaqueToken(24);

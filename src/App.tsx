@@ -18,6 +18,7 @@ import { api } from '../apps/web/src/api/client.ts';
 import { ShellLayout, type NavItem } from '../apps/web/src/components/ShellLayout.tsx';
 import { AuthPages } from '../apps/web/src/pages/AuthPages.tsx';
 import { PlatformAdminView } from '../apps/web/src/pages/PlatformAdminView.tsx';
+import { PlatformBillingView } from '../apps/web/src/pages/PlatformBillingView.tsx';
 import { ManagerAndApprovalsView, type ManagerSection } from '../apps/web/src/pages/ManagerAndApprovalsView.tsx';
 import { SchedulingAndReceptionView } from '../apps/web/src/pages/SchedulingAndReceptionView.tsx';
 import { PatientsView } from '../apps/web/src/pages/PatientsView.tsx';
@@ -35,7 +36,8 @@ function getNavForRole(role: UserRole): NavItem[] {
   switch (role) {
     case UserRole.PLATFORM_ADMIN:
       return [
-        { id: 'clinics', label: 'Clínicas SaaS', icon: Building2 },
+        { id: 'clinics', label: 'Clínicas', icon: Building2 },
+        { id: 'platform-financial', label: 'Financeiro', icon: Wallet },
         { id: 'audit', label: 'Auditoria Global', icon: ShieldCheck },
         { id: 'security', label: 'Minha Segurança', icon: KeyRound },
       ];
@@ -368,7 +370,7 @@ export default function App() {
   const defaultTab = defaultTabForRole(user.activeRole);
   const activeGroup = findActiveGroup(navItems, activeTab);
   const pageTitle = findNavLabel(navItems, activeTab) || BRAND_CONFIG.appName;
-  const pageSubtitle = user.clinicName || 'Administração Global da Plataforma SaaS';
+  const pageSubtitle = user.clinicName || 'Administração Global da Plataforma';
 
   const handleSelectTab = (nextTab: string) => {
     if (nextTab === 'clinic-config') setActiveTab('clinic-rules');
@@ -441,6 +443,9 @@ export default function App() {
         {/* PLATFORM ADMIN */}
         {user.activeRole === UserRole.PLATFORM_ADMIN && activeTab === 'clinics' && (
           <PlatformAdminView onToast={showToast} />
+        )}
+        {user.activeRole === UserRole.PLATFORM_ADMIN && activeTab === 'platform-financial' && (
+          <PlatformBillingView onToast={showToast} />
         )}
 
         {/* CLINIC MANAGER */}

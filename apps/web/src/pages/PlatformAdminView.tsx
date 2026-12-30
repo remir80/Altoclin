@@ -59,7 +59,85 @@ interface ClinicRow {
   unitsCount: number;
   pendingRegistrationsCount: number;
   pendingResetsCount: number;
+  planId?: string | null;
+  planName?: string | null;
+  planVersion?: number | null;
+  agreedPriceCents?: number;
+  autoSuspendEnabled?: boolean;
+  autoSuspendReason?: string | null;
+  overdueInvoicesCount?: number;
   managers: ClinicManagerSummary[];
+}
+
+interface BillingPlanOption {
+  id: string;
+  code: string;
+  name: string;
+  version: number;
+  billingMode: 'FIXED' | 'PER_SPECIALTY' | 'HYBRID';
+  basePriceCents: number;
+  pricePerSpecialtyCents: number;
+  pricePerUnitCents: number;
+  pricePerProfessionalCents: number;
+  includesAllSpecialties: boolean;
+  includedSpecialtiesCount: number;
+  graceDays: number;
+  isActive: boolean;
+  isCurrentVersion: boolean;
+}
+
+const DEFAULT_SPECIALTIES = [
+  'Medicina',
+  'Psiquiatria',
+  'Psicologia',
+  'Nutrição',
+  'Fisioterapia',
+  'Fonoaudiologia',
+  'Enfermagem',
+  'Terapia Ocupacional',
+  'Odontologia',
+  'Neuropsicologia',
+  'Psicopedagogia',
+  'Acupuntura',
+];
+
+function formatMoneyBRL(cents: number): string {
+  return (Number(cents || 0) / 100).toLocaleString('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+  });
+}
+
+function previewPlanPriceCents(
+  plan: BillingPlanOption | null,
+  opts: { selectedSpecialties: string[]; contractedUnitsCount: number; discountReais: string }
+): number {
+  if (!plan) return 0;
+  let total = plan.basePriceCents;
+  const specCount = plan.includesAllSpecialties
+    ? plan.includedSpecialtiesCount
+    : Math.max(1, opts.selectedSpecialties.length);
+  const units = Math.max(1, Number(opts.contractedUnitsCount || 1));
+  if (plan.billingMode === 'PER_SPECIALTY') {
+    total += specCount * plan.pricePerSpecialtyCents;
+  } else if (plan.billingMode === 'HYBRID') {
+    if (!plan.includesAllSpecialties && plan.pricePerSpecialtyCents > 0) {
+      total += Math.max(0, specCount - plan.includedSpecialtiesCount) * plan.pricePerSpecialtyCents;
+    }
+    if (plan.pricePerUnitCents > 0 && units > 1) {
+      total += (units - 1) * plan.pricePerUnitCents;
+    }
+  }
+  const normalized = (opts.discountReais || '').replace(/\./g, '').replace(',', '.').replace(/[^0-9.]/g, '');
+  const discCents = Math.round((Number.parseFloat(normalized || '0') || 0) * 100);
+  return Math.max(0, total - Math.max(0, discCents));
+}
+
+function parseReaisToCents(raw: string): number {
+  const normalized = (raw || '').replace(/\./g, '').replace(',', '.').replace(/[^0-9.]/g, '');
+  const val = Number.parseFloat(normalized || '0');
+  if (!Number.isFinite(val) || val < 0) return 0;
+  return Math.round(val * 100);
 }
 
 interface PlatformUserRow {
@@ -139,6 +217,21 @@ interface PlatformStatsPayload {
 
 interface ClinicDetailPayload {
   clinic: ClinicRow;
+  subscription?: {
+    id: string;
+    planId: string | null;
+    planName: string | null;
+    planVersion: number;
+    selectedSpecialties: string[];
+    contractedUnitsCount: number;
+    contractedProfessionalsCount: number;
+    customDiscountCents: number;
+    agreedPriceCents: number;
+    dueDay: number;
+    graceDays: number;
+    autoSuspendEnabled: boolean;
+    autoSuspendReason: string | null;
+  } | null;
   units: Array<{ id: string; name: string; address: string; phone: string; email: string | null; active: number }>;
   managers: Array<{
     id: string;
@@ -229,12 +322,22 @@ function emptyClinicForm() {
     subscriptionStatus: SubscriptionStatus.TRIAL as string,
     managerName: '',
     managerEmail: '',
+    planId: '',
+    selectedSpecialties: ['Psicologia'] as string[],
+    contractedUnitsCount: 1,
+    discountReais: '0,00',
+    dueDay: 10,
+    graceDays: 5,
+    autoSuspendEnabled: true,
+    generateInitialInvoice: false,
   };
 }
 
 export function PlatformAdminView({ onToast }: { onToast: (msg: string, type?: 'success' | 'error') => void }) {
   const [activeTab, setActiveTab] = useState<AdminTab>('clinics');
   const [clinics, setClinics] = useState<ClinicRow[]>([]);
+  const [billingPlans, setBillingPlans] = useState<BillingPlanOption[]>([]);
+  const [specialtyCatalog, setSpecialtyCatalog] = useState<string[]>(DEFAULT_SPECIALTIES);
   const [metrics, setMetrics] = useState<Record<string, number>>({});
   const [users, setUsers] = useState<PlatformUserRow[]>([]);
   const [resetRequests, setResetRequests] = useState<PasswordResetRequestRow[]>([]);
@@ -308,18 +411,23 @@ export function PlatformAdminView({ onToast }: { onToast: (msg: string, type?: '
     if (silent) setRefreshing(true);
     else setLoading(true);
     try {
-      const [cRes, dRes, rRes, regRes, sRes] = await Promise.all([
+      const [cRes, dRes, rRes, regRes, sRes, pRes] = await Promise.all([
         api.get<{ clinics: ClinicRow[] }>('/api/v1/platform/clinics'),
         api.get<{ metrics: Record<string, number> }>('/api/v1/dashboard'),
         api.get<{ requests: PasswordResetRequestRow[] }>('/api/v1/platform/password-resets'),
         api.get<{ registrations: RegistrationRow[] }>('/api/v1/platform/registrations'),
         api.get<PlatformStatsPayload>('/api/v1/platform/stats'),
+        api.get<{ plans: BillingPlanOption[]; specialtyCatalog?: string[] }>('/api/v1/platform/billing/plans'),
       ]);
       setClinics(cRes.clinics);
       setMetrics(dRes.metrics);
       setResetRequests(rRes.requests);
       setRegistrations(regRes.registrations);
       setStats(sRes);
+      setBillingPlans(pRes.plans);
+      if (Array.isArray(pRes.specialtyCatalog) && pRes.specialtyCatalog.length > 0) {
+        setSpecialtyCatalog(pRes.specialtyCatalog);
+      }
     } catch (err: unknown) {
       onToast(err instanceof Error ? err.message : 'Erro ao carregar painel da plataforma.', 'error');
     } finally {
@@ -376,6 +484,14 @@ export function PlatformAdminView({ onToast }: { onToast: (msg: string, type?: '
         slogan: form.slogan.trim() || null,
         managerName: form.managerName.trim() || undefined,
         managerEmail: form.managerEmail.trim() || undefined,
+        planId: form.planId || null,
+        selectedSpecialties: form.selectedSpecialties,
+        contractedUnitsCount: Number(form.contractedUnitsCount || 1),
+        customDiscountCents: parseReaisToCents(form.discountReais),
+        dueDay: Number(form.dueDay || 10),
+        graceDays: Number(form.graceDays ?? 5),
+        autoSuspendEnabled: form.autoSuspendEnabled,
+        generateInitialInvoice: form.generateInitialInvoice,
       });
       onToast('Clínica criada com isolamento dedicado.');
       setCreateOpen(false);
@@ -405,6 +521,14 @@ export function PlatformAdminView({ onToast }: { onToast: (msg: string, type?: '
       subscriptionStatus: clinic.subscriptionStatus,
       managerName: '',
       managerEmail: '',
+      planId: clinic.planId || '',
+      selectedSpecialties: ['Psicologia'],
+      contractedUnitsCount: Math.max(1, clinic.unitsCount || 1),
+      discountReais: '0,00',
+      dueDay: 10,
+      graceDays: 5,
+      autoSuspendEnabled: clinic.autoSuspendEnabled ?? true,
+      generateInitialInvoice: false,
     });
     setEditDetail(null);
     setNewManagerForm({ name: '', email: '', phone: '', initialPassword: '' });
@@ -427,6 +551,16 @@ export function PlatformAdminView({ onToast }: { onToast: (msg: string, type?: '
         accentColor: detail.clinic.accentColor || '#388D72',
         timezone: detail.clinic.timezone || 'America/Sao_Paulo',
         subscriptionStatus: detail.clinic.subscriptionStatus,
+        planId: detail.subscription?.planId || '',
+        selectedSpecialties: detail.subscription?.selectedSpecialties?.length
+          ? detail.subscription.selectedSpecialties
+          : ['Psicologia'],
+        contractedUnitsCount: Math.max(1, detail.subscription?.contractedUnitsCount || detail.units.length || 1),
+        discountReais: ((detail.subscription?.customDiscountCents || 0) / 100).toFixed(2).replace('.', ','),
+        dueDay: detail.subscription?.dueDay || 10,
+        graceDays: detail.subscription?.graceDays ?? 5,
+        autoSuspendEnabled: detail.subscription ? detail.subscription.autoSuspendEnabled : true,
+        generateInitialInvoice: false,
       }));
     } catch (err: unknown) {
       onToast(err instanceof Error ? err.message : 'Erro ao carregar detalhes da clínica.', 'error');
@@ -453,6 +587,18 @@ export function PlatformAdminView({ onToast }: { onToast: (msg: string, type?: '
         accentColor: editForm.accentColor,
         timezone: editForm.timezone,
         subscriptionStatus: editForm.subscriptionStatus,
+        ...(editForm.planId
+          ? {
+              planId: editForm.planId,
+              selectedSpecialties: editForm.selectedSpecialties,
+              contractedUnitsCount: Number(editForm.contractedUnitsCount || 1),
+              customDiscountCents: parseReaisToCents(editForm.discountReais),
+              dueDay: Number(editForm.dueDay || 10),
+              graceDays: Number(editForm.graceDays ?? 5),
+              autoSuspendEnabled: editForm.autoSuspendEnabled,
+              generateInitialInvoice: editForm.generateInitialInvoice,
+            }
+          : {}),
       });
       onToast('Dados da clínica atualizados com sucesso.');
       setEditClinicId(null);
@@ -659,7 +805,7 @@ export function PlatformAdminView({ onToast }: { onToast: (msg: string, type?: '
             <ShieldAlert className="w-4 h-4" />
           </div>
           <div className="text-xs text-[#26332E] min-w-0">
-            <p className="font-semibold">Governança SaaS com Isolamento de Prontuários</p>
+            <p className="font-semibold">Governança com Isolamento de Prontuários</p>
             <p className="text-[#68756F] truncate">
               O administrador gerencia clínicas, assinaturas, ativações e acessos, sem acesso a prontuários ou dados clínicos.
             </p>
@@ -671,22 +817,36 @@ export function PlatformAdminView({ onToast }: { onToast: (msg: string, type?: '
         </Button>
       </div>
 
-      {/* Expanded KPI Cards */}
+      {/* Interactive KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <div className="bg-white rounded-2xl border border-[#E3EAE6] px-4 py-3.5">
+        <button
+          type="button"
+          onClick={() => {
+            setClinicStatusFilter('ALL');
+            setActiveTab('clinics');
+          }}
+          className="text-left bg-white hover:border-[#388D72]/50 rounded-2xl border border-[#E3EAE6] px-4 py-3.5 transition-colors cursor-pointer"
+        >
           <div className="flex items-center justify-between">
             <p className="text-xs font-medium text-[#68756F]">Clínicas cadastradas</p>
             <Building2 className="w-4 h-4 text-[#388D72]" />
           </div>
           <p className="font-display text-2xl font-bold text-[#134E52] mt-1 tabular-nums leading-tight">
-            {metrics.totalClinics ?? 0}
+            {metrics.totalClinics ?? clinics.length}
           </p>
           <p className="text-[11px] text-[#68756F] mt-1 tabular-nums truncate">
             +{metrics.newClinics30d ?? 0} em 30 dias · {metrics.totalUnits ?? 0} unid.
           </p>
-        </div>
+        </button>
 
-        <div className="bg-white rounded-2xl border border-[#E3EAE6] px-4 py-3.5">
+        <button
+          type="button"
+          onClick={() => {
+            setClinicStatusFilter('ACTIVE');
+            setActiveTab('clinics');
+          }}
+          className="text-left bg-white hover:border-[#388D72]/50 rounded-2xl border border-[#E3EAE6] px-4 py-3.5 transition-colors cursor-pointer"
+        >
           <div className="flex items-center justify-between">
             <p className="text-xs font-medium text-[#68756F]">Assinaturas ativas</p>
             <CheckCircle2 className="w-4 h-4 text-[#388D72]" />
@@ -697,22 +857,36 @@ export function PlatformAdminView({ onToast }: { onToast: (msg: string, type?: '
           <p className="text-[11px] text-[#68756F] mt-1 tabular-nums truncate">
             {metrics.trialClinics ?? 0} teste · {metrics.pastDueClinics ?? 0} atraso · {metrics.suspendedClinics ?? 0} susp.
           </p>
-        </div>
+        </button>
 
-        <div className="bg-white rounded-2xl border border-[#E3EAE6] px-4 py-3.5">
+        <button
+          type="button"
+          onClick={() => setActiveTab('users')}
+          className="text-left bg-white hover:border-[#388D72]/50 rounded-2xl border border-[#E3EAE6] px-4 py-3.5 transition-colors cursor-pointer"
+        >
           <div className="flex items-center justify-between">
             <p className="text-xs font-medium text-[#68756F]">Usuários na plataforma</p>
             <Users className="w-4 h-4 text-[#388D72]" />
           </div>
           <p className="font-display text-2xl font-bold text-[#134E52] mt-1 tabular-nums leading-tight">
-            {metrics.totalUsers ?? 0}
+            {metrics.totalUsers ?? users.length}
           </p>
           <p className="text-[11px] text-[#68756F] mt-1 tabular-nums truncate">
             {metrics.activeUsers ?? 0} ativos · {metrics.totalProfessionals ?? 0} prof. · {metrics.mfaUsers ?? 0} MFA
           </p>
-        </div>
+        </button>
 
-        <div className="bg-white rounded-2xl border border-[#E3EAE6] px-4 py-3.5">
+        <button
+          type="button"
+          onClick={() => {
+            if ((metrics.pendingRegistrations ?? 0) > 0 || clinicsPendingActivation.length > 0) {
+              setActiveTab('activations');
+            } else {
+              setActiveTab('users');
+            }
+          }}
+          className="text-left bg-white hover:border-[#C58A32]/50 rounded-2xl border border-[#E3EAE6] px-4 py-3.5 transition-colors cursor-pointer"
+        >
           <div className="flex items-center justify-between">
             <p className="text-xs font-medium text-[#68756F]">Pendências & Acessos</p>
             <KeyRound className="w-4 h-4 text-[#C58A32]" />
@@ -723,7 +897,7 @@ export function PlatformAdminView({ onToast }: { onToast: (msg: string, type?: '
           <p className="text-[11px] text-[#68756F] mt-1 tabular-nums truncate">
             {metrics.pendingRegistrations ?? 0} cadastros · {metrics.pendingPasswordResets ?? 0} senhas · {metrics.lockedUsers ?? 0} bloq.
           </p>
-        </div>
+        </button>
       </div>
 
       {/* Navigation Tabs */}
@@ -860,6 +1034,14 @@ export function PlatformAdminView({ onToast }: { onToast: (msg: string, type?: '
                                   Gestor: {firstMgr.name} ({firstMgr.email})
                                   {c.managers.length > 1 ? ` +${c.managers.length - 1}` : ''}
                                 </p>
+                              )}
+                              {c.planName && (
+                                <p className="text-[11px] text-[#134E52] font-medium truncate">
+                                  Plano: {c.planName} (v{c.planVersion}) · {formatMoneyBRL(c.agreedPriceCents ?? 0)}
+                                </p>
+                              )}
+                              {c.autoSuspendReason && (
+                                <p className="text-[11px] text-[#B84141] truncate">{c.autoSuspendReason}</p>
                               )}
                             </div>
                           </div>
@@ -1751,6 +1933,137 @@ export function PlatformAdminView({ onToast }: { onToast: (msg: string, type?: '
               />
             </FormField>
           </div>
+          {/* Plano & Cobrança no cadastro */}
+          <div className="space-y-3 pt-3 border-t border-[#EEF3F0]">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-[#134E52]">Plano e Cobrança (Gestor Financeiro)</p>
+              {form.planId && (
+                <span className="text-xs font-bold text-[#134E52] tabular-nums">
+                  {formatMoneyBRL(
+                    previewPlanPriceCents(
+                      billingPlans.find((p) => p.id === form.planId) ?? null,
+                      form
+                    )
+                  )}
+                  /mês
+                </span>
+              )}
+            </div>
+            <FormField label="Versão do plano">
+              <select
+                value={form.planId}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  const chosen = billingPlans.find((p) => p.id === nextId);
+                  setForm({
+                    ...form,
+                    planId: nextId,
+                    graceDays: chosen ? chosen.graceDays : form.graceDays,
+                  });
+                }}
+                className={inputClassName}
+              >
+                <option value="">Definir depois</option>
+                {billingPlans
+                  .filter((p) => p.isActive && p.isCurrentVersion)
+                  .map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} (v{p.version}) · Base {formatMoneyBRL(p.basePriceCents)}
+                      {p.pricePerSpecialtyCents > 0 ? ` + ${formatMoneyBRL(p.pricePerSpecialtyCents)}/espec.` : ''}
+                    </option>
+                  ))}
+              </select>
+            </FormField>
+            {form.planId && (() => {
+              const selectedPlan = billingPlans.find((p) => p.id === form.planId);
+              if (!selectedPlan) return null;
+              return (
+                <div className="space-y-2.5 bg-[#F8FAF9] border border-[#EEF3F0] rounded-xl p-3">
+                  {!selectedPlan.includesAllSpecialties && (
+                    <div className="space-y-1.5">
+                      <p className="text-[11px] font-medium text-[#26332E]">
+                        Especialidades contratadas ({form.selectedSpecialties.length})
+                      </p>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                        {specialtyCatalog.map((spec) => (
+                          <label key={spec} className="inline-flex items-center gap-1.5 text-[11px] text-[#26332E] cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={form.selectedSpecialties.includes(spec)}
+                              onChange={(e) => {
+                                const next = e.target.checked
+                                  ? [...form.selectedSpecialties, spec]
+                                  : form.selectedSpecialties.filter((s) => s !== spec);
+                                setForm({ ...form, selectedSpecialties: next });
+                              }}
+                            />
+                            <span>{spec}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    <FormField label="Unidades">
+                      <input
+                        type="number"
+                        min={1}
+                        value={form.contractedUnitsCount}
+                        onChange={(e) => setForm({ ...form, contractedUnitsCount: Number(e.target.value) })}
+                        className={inputClassName}
+                      />
+                    </FormField>
+                    <FormField label="Desconto (R$)">
+                      <input
+                        type="text"
+                        value={form.discountReais}
+                        onChange={(e) => setForm({ ...form, discountReais: e.target.value })}
+                        className={`${inputClassName} font-mono`}
+                      />
+                    </FormField>
+                    <FormField label="Dia venc.">
+                      <input
+                        type="number"
+                        min={1}
+                        max={28}
+                        value={form.dueDay}
+                        onChange={(e) => setForm({ ...form, dueDay: Number(e.target.value) })}
+                        className={inputClassName}
+                      />
+                    </FormField>
+                    <FormField label="Carência (d)">
+                      <input
+                        type="number"
+                        min={0}
+                        max={60}
+                        value={form.graceDays}
+                        onChange={(e) => setForm({ ...form, graceDays: Number(e.target.value) })}
+                        className={inputClassName}
+                      />
+                    </FormField>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-4 text-[11px] text-[#26332E]">
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={form.autoSuspendEnabled}
+                        onChange={(e) => setForm({ ...form, autoSuspendEnabled: e.target.checked })}
+                      />
+                      <span>Suspensão automática sem pagamento</span>
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={form.generateInitialInvoice}
+                        onChange={(e) => setForm({ ...form, generateInitialInvoice: e.target.checked })}
+                      />
+                      <span>Gerar 1ª cobrança agora</span>
+                    </label>
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="secondary" onClick={() => setCreateOpen(false)}>
               Cancelar
@@ -1862,7 +2175,7 @@ export function PlatformAdminView({ onToast }: { onToast: (msg: string, type?: '
                 </FormField>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <FormField label="Assinatura SaaS">
+                <FormField label="Status da assinatura">
                   <select
                     value={editForm.subscriptionStatus}
                     onChange={(e) => setEditForm({ ...editForm, subscriptionStatus: e.target.value })}
@@ -1923,6 +2236,135 @@ export function PlatformAdminView({ onToast }: { onToast: (msg: string, type?: '
                     className={inputClassName}
                   />
                 </FormField>
+              </div>
+              {/* Plano & Cobrança na edição */}
+              <div className="space-y-3 pt-3 border-t border-[#EEF3F0]">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-[#134E52]">Plano e Cobrança (Gestor Financeiro)</p>
+                  {editForm.planId && (
+                    <span className="text-xs font-bold text-[#134E52] tabular-nums">
+                      {formatMoneyBRL(
+                        previewPlanPriceCents(
+                          billingPlans.find((p) => p.id === editForm.planId) ?? null,
+                          editForm
+                        )
+                      )}
+                      /mês
+                    </span>
+                  )}
+                </div>
+                <FormField label="Versão do plano">
+                  <select
+                    value={editForm.planId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      const chosen = billingPlans.find((p) => p.id === nextId);
+                      setEditForm({
+                        ...editForm,
+                        planId: nextId,
+                        graceDays: chosen ? chosen.graceDays : editForm.graceDays,
+                      });
+                    }}
+                    className={inputClassName}
+                  >
+                    <option value="">Sem plano atribuído</option>
+                    {billingPlans.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} (v{p.version}) · Base {formatMoneyBRL(p.basePriceCents)}
+                        {!p.isCurrentVersion ? ' [Versão anterior]' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </FormField>
+                {editForm.planId && (() => {
+                  const selectedPlan = billingPlans.find((p) => p.id === editForm.planId);
+                  if (!selectedPlan) return null;
+                  return (
+                    <div className="space-y-2.5 bg-[#F8FAF9] border border-[#EEF3F0] rounded-xl p-3">
+                      {!selectedPlan.includesAllSpecialties && (
+                        <div className="space-y-1.5">
+                          <p className="text-[11px] font-medium text-[#26332E]">
+                            Especialidades contratadas ({editForm.selectedSpecialties.length})
+                          </p>
+                          <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                            {specialtyCatalog.map((spec) => (
+                              <label key={spec} className="inline-flex items-center gap-1.5 text-[11px] text-[#26332E] cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={editForm.selectedSpecialties.includes(spec)}
+                                  onChange={(e) => {
+                                    const next = e.target.checked
+                                      ? [...editForm.selectedSpecialties, spec]
+                                      : editForm.selectedSpecialties.filter((s) => s !== spec);
+                                    setEditForm({ ...editForm, selectedSpecialties: next });
+                                  }}
+                                />
+                                <span>{spec}</span>
+                              </label>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        <FormField label="Unidades">
+                          <input
+                            type="number"
+                            min={1}
+                            value={editForm.contractedUnitsCount}
+                            onChange={(e) => setEditForm({ ...editForm, contractedUnitsCount: Number(e.target.value) })}
+                            className={inputClassName}
+                          />
+                        </FormField>
+                        <FormField label="Desconto (R$)">
+                          <input
+                            type="text"
+                            value={editForm.discountReais}
+                            onChange={(e) => setEditForm({ ...editForm, discountReais: e.target.value })}
+                            className={`${inputClassName} font-mono`}
+                          />
+                        </FormField>
+                        <FormField label="Dia venc.">
+                          <input
+                            type="number"
+                            min={1}
+                            max={28}
+                            value={editForm.dueDay}
+                            onChange={(e) => setEditForm({ ...editForm, dueDay: Number(e.target.value) })}
+                            className={inputClassName}
+                          />
+                        </FormField>
+                        <FormField label="Carência (d)">
+                          <input
+                            type="number"
+                            min={0}
+                            max={60}
+                            value={editForm.graceDays}
+                            onChange={(e) => setEditForm({ ...editForm, graceDays: Number(e.target.value) })}
+                            className={inputClassName}
+                          />
+                        </FormField>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-4 text-[11px] text-[#26332E]">
+                        <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={editForm.autoSuspendEnabled}
+                            onChange={(e) => setEditForm({ ...editForm, autoSuspendEnabled: e.target.checked })}
+                          />
+                          <span>Suspensão automática sem pagamento</span>
+                        </label>
+                        <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={editForm.generateInitialInvoice}
+                            onChange={(e) => setEditForm({ ...editForm, generateInitialInvoice: e.target.checked })}
+                          />
+                          <span>Gerar cobrança da competência atual</span>
+                        </label>
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <Button type="button" variant="secondary" onClick={() => setEditClinicId(null)}>

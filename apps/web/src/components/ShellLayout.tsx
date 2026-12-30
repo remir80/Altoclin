@@ -175,7 +175,7 @@ export function ShellLayout({
   const showClinicLogo = Boolean(clinicLogoUrl && !logoLoadError);
   const resolvedSlogan = user.tenantId
     ? clinicSlogan || 'Conectando Vidas'
-    : pageSubtitle || 'Administração Global da Plataforma SaaS';
+    : pageSubtitle || 'Administração Global da Plataforma';
 
   const sidebarContent = (
     <div className="flex flex-col h-full bg-[#134E52] text-white select-none relative overflow-hidden">

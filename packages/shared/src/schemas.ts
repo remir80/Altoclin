@@ -141,6 +141,15 @@ export const createClinicSchema = z.object({
     .default(SubscriptionStatus.TRIAL),
   managerName: z.string().min(3).max(140).optional(),
   managerEmail: z.string().email().optional(),
+  planId: z.string().max(80).optional().nullable(),
+  selectedSpecialties: z.array(z.string().max(80)).max(50).optional(),
+  contractedUnitsCount: z.number().int().min(1).max(1000).optional(),
+  contractedProfessionalsCount: z.number().int().min(0).max(10000).optional(),
+  customDiscountCents: z.number().int().min(0).max(100_000_000).optional(),
+  dueDay: z.number().int().min(1).max(28).optional(),
+  graceDays: z.number().int().min(0).max(60).optional(),
+  autoSuspendEnabled: z.boolean().optional(),
+  generateInitialInvoice: z.boolean().optional(),
 });
 
 export const clinicUnitSchema = z.object({

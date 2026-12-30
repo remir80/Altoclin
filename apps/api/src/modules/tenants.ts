@@ -4,6 +4,7 @@ import type { AppDatabase } from '../db/database.ts';
 import { withTransaction } from '../db/database.ts';
 import { generateOneTimeToken, generateOpaqueToken, hashPassword, sha256 } from '../lib/crypto.ts';
 import { recordAudit } from '../lib/audit.ts';
+import { assignPlanToClinicTx, enforceOverdueSubscriptions, parseJsonArray } from '../lib/platform-billing.ts';
 import { asyncRoute, authenticateSession, requirePermission, type AuthedRequest } from '../middleware/security.ts';
 import {
   AccountStatus,
@@ -36,6 +37,7 @@ export function createTenantsRouter(db: AppDatabase): Router {
     '/platform/clinics',
     requirePermission(db, 'platform:tenants:manage'),
     asyncRoute(async (_req, res) => {
+      await enforceOverdueSubscriptions(db).catch(() => {});
       const nowIso = new Date().toISOString();
       const rawClinics = await db.queryAll<Record<string, unknown>>(
         `SELECT c.id, c.fantasy_name AS "fantasyName", c.corporate_name AS "corporateName", c.cnpj,
@@ -43,6 +45,12 @@ export function createTenantsRouter(db: AppDatabase): Router {
                 c.logo_url AS "logoUrl", c.slogan, c.primary_color AS "primaryColor",
                 c.accent_color AS "accentColor", c.timezone,
                 c.subscription_status AS "subscriptionStatus", c.created_at AS "createdAt",
+                cs.plan_id AS "planId", cs.plan_name AS "planName", cs.plan_version AS "planVersion",
+                cs.billing_mode AS "billingMode", cs.agreed_price_cents AS "agreedPriceCents",
+                cs.next_due_date AS "nextDueDate", cs.due_day AS "dueDay", cs.grace_days AS "graceDays",
+                cs.auto_suspend_enabled AS "autoSuspendEnabled", cs.auto_suspended_at AS "autoSuspendedAt",
+                cs.auto_suspend_reason AS "autoSuspendReason",
+                (SELECT COUNT(*) FROM platform_invoices pi WHERE pi.tenant_id = c.id AND pi.status = 'OVERDUE') AS "overdueInvoicesCount",
                 (SELECT COUNT(*) FROM users u WHERE u.tenant_id = c.id) AS "usersCount",
                 (SELECT COUNT(*) FROM users u WHERE u.tenant_id = c.id AND u.status = 'ACTIVE') AS "activeUsersCount",
                 (SELECT COUNT(*) FROM users u WHERE u.tenant_id = c.id AND u.status = 'PENDING_APPROVAL') AS "pendingUsersCount",
@@ -51,7 +59,9 @@ export function createTenantsRouter(db: AppDatabase): Router {
                 (SELECT COUNT(*) FROM clinic_units cu WHERE cu.tenant_id = c.id) AS "unitsCount",
                 (SELECT COUNT(*) FROM self_registrations sr WHERE sr.tenant_id = c.id AND sr.status = 'PENDING_APPROVAL') AS "pendingRegistrationsCount",
                 (SELECT COUNT(*) FROM password_reset_tokens prt INNER JOIN users u ON u.id = prt.user_id WHERE u.tenant_id = c.id AND prt.used_at IS NULL AND prt.expires_at > ?) AS "pendingResetsCount"
-         FROM clinics c ORDER BY c.created_at DESC`,
+         FROM clinics c
+         LEFT JOIN clinic_subscriptions cs ON cs.tenant_id = c.id
+         ORDER BY c.created_at DESC`,
         [nowIso, nowIso]
       );
 
@@ -95,6 +105,18 @@ export function createTenantsRouter(db: AppDatabase): Router {
           timezone: String(c.timezone),
           subscriptionStatus: String(c.subscriptionStatus),
           createdAt: String(c.createdAt),
+          planId: c.planId ? String(c.planId) : null,
+          planName: c.planName ? String(c.planName) : null,
+          planVersion: c.planVersion ? Number(c.planVersion) : null,
+          billingMode: c.billingMode ? String(c.billingMode) : null,
+          agreedPriceCents: Number(c.agreedPriceCents ?? 0),
+          nextDueDate: c.nextDueDate ? String(c.nextDueDate) : null,
+          dueDay: c.dueDay ? Number(c.dueDay) : 10,
+          graceDays: c.graceDays !== null && c.graceDays !== undefined ? Number(c.graceDays) : 5,
+          autoSuspendEnabled: c.planId ? Boolean(Number(c.autoSuspendEnabled ?? 1)) : true,
+          autoSuspendedAt: c.autoSuspendedAt ? String(c.autoSuspendedAt) : null,
+          autoSuspendReason: c.autoSuspendReason ? String(c.autoSuspendReason) : null,
+          overdueInvoicesCount: Number(c.overdueInvoicesCount ?? 0),
           usersCount: Number(c.usersCount ?? 0),
           activeUsersCount: Number(c.activeUsersCount ?? 0),
           pendingUsersCount: Number(c.pendingUsersCount ?? 0),
@@ -235,6 +257,23 @@ export function createTenantsRouter(db: AppDatabase): Router {
           );
         }
 
+        if (d.planId) {
+          await assignPlanToClinicTx(tx, {
+            tenantId: clinicId,
+            planId: d.planId,
+            selectedSpecialties: d.selectedSpecialties,
+            contractedUnitsCount: d.contractedUnitsCount ?? 1,
+            contractedProfessionalsCount: d.contractedProfessionalsCount ?? 0,
+            customDiscountCents: d.customDiscountCents ?? 0,
+            dueDay: d.dueDay ?? 10,
+            graceDays: d.graceDays,
+            autoSuspendEnabled: d.autoSuspendEnabled ?? true,
+            generateInitialInvoice: d.generateInitialInvoice ?? false,
+            actorUserId: req.auth!.userId,
+            actorRole: req.auth!.activeRole,
+          });
+        }
+
         await recordAudit(tx, {
           tenantId: clinicId,
           actorUserId: req.auth!.userId,
@@ -243,7 +282,7 @@ export function createTenantsRouter(db: AppDatabase): Router {
           resourceType: 'CLINIC',
           resourceId: clinicId,
           outcome: 'ALLOWED',
-          details: { fantasyName: d.fantasyName, cnpj: d.cnpj },
+          details: { fantasyName: d.fantasyName, cnpj: d.cnpj, planId: d.planId ?? null },
         });
       });
 
@@ -307,6 +346,11 @@ export function createTenantsRouter(db: AppDatabase): Router {
         [clinicId]
       );
 
+      const subscriptionRow = await db.queryOne<Record<string, unknown>>(
+        `SELECT * FROM clinic_subscriptions WHERE tenant_id = ?`,
+        [clinicId]
+      );
+
       res.json({
         clinic: {
           id: String(clinic.id),
@@ -326,6 +370,29 @@ export function createTenantsRouter(db: AppDatabase): Router {
           subscriptionStatus: String(clinic.subscription_status),
           createdAt: String(clinic.created_at),
         },
+        subscription: subscriptionRow
+          ? {
+              id: String(subscriptionRow.id),
+              planId: subscriptionRow.plan_id ? String(subscriptionRow.plan_id) : null,
+              planName: subscriptionRow.plan_name ? String(subscriptionRow.plan_name) : null,
+              planVersion: Number(subscriptionRow.plan_version ?? 1),
+              billingMode: String(subscriptionRow.billing_mode || 'FIXED'),
+              selectedSpecialties: parseJsonArray(subscriptionRow.selected_specialties_json),
+              contractedSpecialtiesCount: Number(subscriptionRow.contracted_specialties_count ?? 1),
+              contractedUnitsCount: Number(subscriptionRow.contracted_units_count ?? 1),
+              contractedProfessionalsCount: Number(subscriptionRow.contracted_professionals_count ?? 0),
+              customDiscountCents: Number(subscriptionRow.custom_discount_cents ?? 0),
+              agreedPriceCents: Number(subscriptionRow.agreed_price_cents ?? 0),
+              billingCycle: String(subscriptionRow.billing_cycle || 'MONTHLY'),
+              dueDay: Number(subscriptionRow.due_day ?? 10),
+              graceDays: Number(subscriptionRow.grace_days ?? 5),
+              nextDueDate: subscriptionRow.next_due_date ? String(subscriptionRow.next_due_date) : null,
+              lastPaidAt: subscriptionRow.last_paid_at ? String(subscriptionRow.last_paid_at) : null,
+              autoSuspendEnabled: Boolean(Number(subscriptionRow.auto_suspend_enabled ?? 1)),
+              autoSuspendedAt: subscriptionRow.auto_suspended_at ? String(subscriptionRow.auto_suspended_at) : null,
+              autoSuspendReason: subscriptionRow.auto_suspend_reason ? String(subscriptionRow.auto_suspend_reason) : null,
+            }
+          : null,
         units,
         managers,
         roleBreakdown: roleBreakdown.map((r) => ({ role: r.role, count: Number(r.cnt ?? 0) })),
@@ -466,6 +533,31 @@ export function createTenantsRouter(db: AppDatabase): Router {
         ]
       );
 
+      if (body.planId) {
+        await withTransaction(db, async (tx) => {
+          await assignPlanToClinicTx(tx, {
+            tenantId: clinicId,
+            planId: String(body.planId),
+            selectedSpecialties: Array.isArray(body.selectedSpecialties)
+              ? body.selectedSpecialties.map((s: unknown) => String(s))
+              : undefined,
+            contractedUnitsCount:
+              body.contractedUnitsCount !== undefined ? Number(body.contractedUnitsCount) : undefined,
+            contractedProfessionalsCount:
+              body.contractedProfessionalsCount !== undefined ? Number(body.contractedProfessionalsCount) : undefined,
+            customDiscountCents:
+              body.customDiscountCents !== undefined ? Number(body.customDiscountCents) : undefined,
+            dueDay: body.dueDay !== undefined ? Number(body.dueDay) : undefined,
+            graceDays: body.graceDays !== undefined ? Number(body.graceDays) : undefined,
+            autoSuspendEnabled:
+              body.autoSuspendEnabled !== undefined ? Boolean(body.autoSuspendEnabled) : undefined,
+            generateInitialInvoice: Boolean(body.generateInitialInvoice),
+            actorUserId: req.auth!.userId,
+            actorRole: req.auth!.activeRole,
+          });
+        });
+      }
+
       await recordAudit(db, {
         tenantId: clinicId,
         actorUserId: req.auth!.userId,
@@ -474,7 +566,7 @@ export function createTenantsRouter(db: AppDatabase): Router {
         resourceType: 'CLINIC',
         resourceId: clinicId,
         outcome: 'ALLOWED',
-        details: { fantasyName: nextFantasy, cnpj: nextCnpj, subscriptionStatus: nextStatus },
+        details: { fantasyName: nextFantasy, cnpj: nextCnpj, subscriptionStatus: nextStatus, planId: body.planId ?? null },
       });
 
       res.json({ message: 'Dados da clínica atualizados com sucesso.' });
@@ -536,6 +628,8 @@ export function createTenantsRouter(db: AppDatabase): Router {
           'clinic_units',
           'services',
           'specialties',
+          'platform_invoices',
+          'clinic_subscriptions',
           'sessions',
           'user_roles',
         ] as const;

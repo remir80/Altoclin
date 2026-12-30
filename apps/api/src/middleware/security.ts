@@ -176,6 +176,23 @@ export function authenticateSession(db: AppDatabase): RequestHandler {
       return res.status(403).json({ error: 'Papel ativo não autorizado para este usuário.', code: 'ROLE_FORBIDDEN' });
     }
 
+    if (row.active_role !== UserRole.PLATFORM_ADMIN && row.tenant_id) {
+      const clinicState = await db.queryOne<{ subscription_status: string }>(
+        'SELECT subscription_status FROM clinics WHERE id = ?',
+        [row.tenant_id]
+      );
+      if (clinicState?.subscription_status === 'SUSPENDED') {
+        const allowLogout = req.path === '/logout' || req.originalUrl?.endsWith('/auth/logout');
+        if (!allowLogout) {
+          return res.status(403).json({
+            error:
+              'O acesso desta clínica está suspenso por pendência financeira ou administrativa. Regularize a assinatura para reativar.',
+            code: 'CLINIC_SUSPENDED',
+          });
+        }
+      }
+    }
+
     const prof = await db.queryOne<{ id: string }>(
       'SELECT id FROM professionals WHERE user_id = ?',
       [row.user_id]
