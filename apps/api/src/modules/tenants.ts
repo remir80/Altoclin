@@ -2,13 +2,14 @@ import { Router } from 'express';
 import crypto from 'node:crypto';
 import type { AppDatabase } from '../db/database.ts';
 import { withTransaction } from '../db/database.ts';
-import { hashPassword } from '../lib/crypto.ts';
+import { generateOneTimeToken, generateOpaqueToken, hashPassword, sha256 } from '../lib/crypto.ts';
 import { recordAudit } from '../lib/audit.ts';
 import { asyncRoute, authenticateSession, requirePermission, type AuthedRequest } from '../middleware/security.ts';
 import {
   AccountStatus,
   clinicUnitSchema,
   CouncilType,
+  CouncilVerificationStatus,
   createClinicSchema,
   DEFAULT_SPECIALTY_TEMPLATES,
   imageDataOrUrlSchema,
@@ -35,15 +36,77 @@ export function createTenantsRouter(db: AppDatabase): Router {
     '/platform/clinics',
     requirePermission(db, 'platform:tenants:manage'),
     asyncRoute(async (_req, res) => {
-      const clinics = await db.queryAll(
+      const nowIso = new Date().toISOString();
+      const rawClinics = await db.queryAll<Record<string, unknown>>(
         `SELECT c.id, c.fantasy_name AS "fantasyName", c.corporate_name AS "corporateName", c.cnpj,
-                c.address, c.phone, c.email, c.logo_url AS "logoUrl", c.slogan, c.timezone,
+                c.address, c.phone, c.email, c.website, c.social_links_json AS "socialLinksJson",
+                c.logo_url AS "logoUrl", c.slogan, c.primary_color AS "primaryColor",
+                c.accent_color AS "accentColor", c.timezone,
                 c.subscription_status AS "subscriptionStatus", c.created_at AS "createdAt",
                 (SELECT COUNT(*) FROM users u WHERE u.tenant_id = c.id) AS "usersCount",
+                (SELECT COUNT(*) FROM users u WHERE u.tenant_id = c.id AND u.status = 'ACTIVE') AS "activeUsersCount",
+                (SELECT COUNT(*) FROM users u WHERE u.tenant_id = c.id AND u.status = 'PENDING_APPROVAL') AS "pendingUsersCount",
+                (SELECT COUNT(*) FROM users u WHERE u.tenant_id = c.id AND u.locked_until IS NOT NULL AND u.locked_until > ?) AS "lockedUsersCount",
                 (SELECT COUNT(*) FROM professionals p WHERE p.tenant_id = c.id) AS "professionalsCount",
-                (SELECT COUNT(*) FROM clinic_units cu WHERE cu.tenant_id = c.id) AS "unitsCount"
-         FROM clinics c ORDER BY c.created_at DESC`
+                (SELECT COUNT(*) FROM clinic_units cu WHERE cu.tenant_id = c.id) AS "unitsCount",
+                (SELECT COUNT(*) FROM self_registrations sr WHERE sr.tenant_id = c.id AND sr.status = 'PENDING_APPROVAL') AS "pendingRegistrationsCount",
+                (SELECT COUNT(*) FROM password_reset_tokens prt INNER JOIN users u ON u.id = prt.user_id WHERE u.tenant_id = c.id AND prt.used_at IS NULL AND prt.expires_at > ?) AS "pendingResetsCount"
+         FROM clinics c ORDER BY c.created_at DESC`,
+        [nowIso, nowIso]
       );
+
+      const managerRows = await db.queryAll<{
+        tenant_id: string;
+        user_id: string;
+        name: string;
+        email: string;
+        status: string;
+      }>(
+        `SELECT ur.tenant_id, u.id AS user_id, u.name, u.email, u.status
+         FROM user_roles ur
+         INNER JOIN users u ON u.id = ur.user_id
+         WHERE ur.role = 'CLINIC_MANAGER' AND ur.tenant_id IS NOT NULL
+         ORDER BY u.created_at ASC`
+      );
+
+      const managersByTenant = new Map<string, Array<{ id: string; name: string; email: string; status: string }>>();
+      for (const m of managerRows) {
+        const list = managersByTenant.get(m.tenant_id) ?? [];
+        list.push({ id: m.user_id, name: m.name, email: m.email, status: m.status });
+        managersByTenant.set(m.tenant_id, list);
+      }
+
+      const clinics = rawClinics.map((c) => {
+        const id = String(c.id);
+        return {
+          id,
+          fantasyName: String(c.fantasyName),
+          corporateName: String(c.corporateName),
+          cnpj: String(c.cnpj),
+          address: String(c.address),
+          phone: String(c.phone),
+          email: String(c.email),
+          website: c.website ? String(c.website) : '',
+          socialLinks: safeParseJson(c.socialLinksJson, {}),
+          logoUrl: c.logoUrl ? String(c.logoUrl) : null,
+          slogan: c.slogan ? String(c.slogan) : '',
+          primaryColor: c.primaryColor ? String(c.primaryColor) : '#134E52',
+          accentColor: c.accentColor ? String(c.accentColor) : '#388D72',
+          timezone: String(c.timezone),
+          subscriptionStatus: String(c.subscriptionStatus),
+          createdAt: String(c.createdAt),
+          usersCount: Number(c.usersCount ?? 0),
+          activeUsersCount: Number(c.activeUsersCount ?? 0),
+          pendingUsersCount: Number(c.pendingUsersCount ?? 0),
+          lockedUsersCount: Number(c.lockedUsersCount ?? 0),
+          professionalsCount: Number(c.professionalsCount ?? 0),
+          unitsCount: Number(c.unitsCount ?? 0),
+          pendingRegistrationsCount: Number(c.pendingRegistrationsCount ?? 0),
+          pendingResetsCount: Number(c.pendingResetsCount ?? 0),
+          managers: managersByTenant.get(id) ?? [],
+        };
+      });
+
       res.json({ clinics });
     })
   );
@@ -210,6 +273,880 @@ export function createTenantsRouter(db: AppDatabase): Router {
         details: { subscriptionStatus: status },
       });
       res.json({ message: 'Assinatura atualizada.' });
+    })
+  );
+
+  // Platform Admin: detalhes administrativos de uma clínica (sem dados clínicos)
+  router.get(
+    '/platform/clinics/:clinicId',
+    requirePermission(db, 'platform:tenants:manage'),
+    asyncRoute(async (req, res) => {
+      const { clinicId } = req.params;
+      const clinic = await db.queryOne<Record<string, unknown>>('SELECT * FROM clinics WHERE id = ?', [clinicId]);
+      if (!clinic) return res.status(404).json({ error: 'Clínica não encontrada.' });
+
+      const units = await db.queryAll(
+        `SELECT id, name, address, phone, email, active FROM clinic_units WHERE tenant_id = ? ORDER BY name`,
+        [clinicId]
+      );
+      const managers = await db.queryAll(
+        `SELECT u.id, u.name, u.email, u.phone, u.status, u.email_verified AS "emailVerified",
+                u.mfa_enabled AS "mfaEnabled", u.locked_until AS "lockedUntil", u.created_at AS "createdAt"
+         FROM users u
+         INNER JOIN user_roles ur ON ur.user_id = u.id
+         WHERE u.tenant_id = ? AND ur.role = 'CLINIC_MANAGER'
+         ORDER BY u.created_at ASC`,
+        [clinicId]
+      );
+      const roleBreakdown = await db.queryAll<{ role: string; cnt: number }>(
+        `SELECT ur.role, COUNT(*) AS cnt
+         FROM user_roles ur
+         INNER JOIN users u ON u.id = ur.user_id
+         WHERE u.tenant_id = ?
+         GROUP BY ur.role`,
+        [clinicId]
+      );
+
+      res.json({
+        clinic: {
+          id: String(clinic.id),
+          fantasyName: String(clinic.fantasy_name),
+          corporateName: String(clinic.corporate_name),
+          cnpj: String(clinic.cnpj),
+          address: String(clinic.address),
+          phone: String(clinic.phone),
+          email: String(clinic.email),
+          website: clinic.website ? String(clinic.website) : '',
+          socialLinks: safeParseJson(clinic.social_links_json, {}),
+          slogan: clinic.slogan ? String(clinic.slogan) : '',
+          logoUrl: clinic.logo_url ? String(clinic.logo_url) : null,
+          primaryColor: String(clinic.primary_color || '#134E52'),
+          accentColor: String(clinic.accent_color || '#388D72'),
+          timezone: String(clinic.timezone || 'America/Sao_Paulo'),
+          subscriptionStatus: String(clinic.subscription_status),
+          createdAt: String(clinic.created_at),
+        },
+        units,
+        managers,
+        roleBreakdown: roleBreakdown.map((r) => ({ role: r.role, count: Number(r.cnt ?? 0) })),
+      });
+    })
+  );
+
+  // Platform Admin: editar completamente os dados cadastrais/visuais de uma clínica
+  router.patch(
+    '/platform/clinics/:clinicId',
+    requirePermission(db, 'platform:tenants:manage'),
+    asyncRoute(async (req: AuthedRequest, res) => {
+      const { clinicId } = req.params;
+      const current = await db.queryOne<Record<string, unknown>>('SELECT * FROM clinics WHERE id = ?', [clinicId]);
+      if (!current) return res.status(404).json({ error: 'Clínica não encontrada.' });
+
+      const body = req.body || {};
+      const nextFantasy =
+        body.fantasyName !== undefined ? String(body.fantasyName).trim() : String(current.fantasy_name);
+      const nextCorporate =
+        body.corporateName !== undefined ? String(body.corporateName).trim() : String(current.corporate_name);
+      const nextCnpj = body.cnpj !== undefined ? String(body.cnpj).trim() : String(current.cnpj);
+      const nextAddress = body.address !== undefined ? String(body.address).trim() : String(current.address);
+      const nextPhone = body.phone !== undefined ? String(body.phone).trim() : String(current.phone);
+      const nextEmail = body.email !== undefined ? String(body.email).trim().toLowerCase() : String(current.email);
+      const nextWebsite =
+        body.website !== undefined
+          ? String(body.website || '').trim() || null
+          : current.website
+          ? String(current.website)
+          : null;
+      const nextSlogan =
+        body.slogan !== undefined
+          ? String(body.slogan || '').trim() || null
+          : current.slogan
+          ? String(current.slogan)
+          : null;
+      const nextTimezone =
+        body.timezone !== undefined ? String(body.timezone).trim() : String(current.timezone || 'America/Sao_Paulo');
+      const nextPrimaryColor =
+        body.primaryColor !== undefined ? String(body.primaryColor).trim() : String(current.primary_color || '#134E52');
+      const nextAccentColor =
+        body.accentColor !== undefined ? String(body.accentColor).trim() : String(current.accent_color || '#388D72');
+      const nextStatus =
+        body.subscriptionStatus !== undefined ? String(body.subscriptionStatus) : String(current.subscription_status);
+
+      if (nextFantasy.length < 2 || nextCorporate.length < 2) {
+        return res.status(400).json({ error: 'Nome fantasia e razão social devem ter ao menos 2 caracteres.' });
+      }
+      if (nextCnpj.length < 14 || nextCnpj.length > 20) {
+        return res.status(400).json({ error: 'Informe um CNPJ válido.' });
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextEmail)) {
+        return res.status(400).json({ error: 'Informe um e-mail institucional válido.' });
+      }
+      if (nextAddress.length < 5) {
+        return res.status(400).json({ error: 'Informe o endereço completo da clínica.' });
+      }
+      if (nextPhone.length < 8) {
+        return res.status(400).json({ error: 'Informe um telefone válido.' });
+      }
+      if (!/^#[0-9A-Fa-f]{6}$/.test(nextPrimaryColor) || !/^#[0-9A-Fa-f]{6}$/.test(nextAccentColor)) {
+        return res.status(400).json({ error: 'As cores da marca devem estar no formato hexadecimal (#RRGGBB).' });
+      }
+      if (!Object.values(SubscriptionStatus).includes(nextStatus as SubscriptionStatus)) {
+        return res.status(400).json({ error: 'Status de assinatura inválido.' });
+      }
+      if (body.logoUrl !== undefined) {
+        const logoValidation = imageDataOrUrlSchema.safeParse(body.logoUrl);
+        if (!logoValidation.success) {
+          return res.status(400).json({ error: logoValidation.error.issues[0]?.message || 'Logo inválida.' });
+        }
+      }
+      if (body.socialLinks !== undefined) {
+        const socialValidation = socialLinksSchema.safeParse(body.socialLinks);
+        if (!socialValidation.success) {
+          return res.status(400).json({ error: 'Redes sociais inválidas.' });
+        }
+      }
+      if (nextWebsite && !/^https?:\/\//i.test(nextWebsite)) {
+        return res.status(400).json({ error: 'O website deve começar com http:// ou https://.' });
+      }
+
+      const dup = await db.queryOne<{ id: string }>('SELECT id FROM clinics WHERE cnpj = ? AND id <> ?', [
+        nextCnpj,
+        clinicId,
+      ]);
+      if (dup) {
+        return res.status(409).json({ error: 'Já existe outra clínica cadastrada com este CNPJ.' });
+      }
+
+      const nextSocialJson =
+        body.socialLinks !== undefined
+          ? JSON.stringify(body.socialLinks || {})
+          : current.social_links_json
+          ? String(current.social_links_json)
+          : '{}';
+      const nextLogoUrl =
+        body.logoUrl !== undefined
+          ? body.logoUrl || null
+          : current.logo_url
+          ? String(current.logo_url)
+          : null;
+
+      await db.execute(
+        `UPDATE clinics SET
+           fantasy_name = ?,
+           corporate_name = ?,
+           cnpj = ?,
+           address = ?,
+           phone = ?,
+           email = ?,
+           website = ?,
+           social_links_json = ?,
+           slogan = ?,
+           logo_url = ?,
+           primary_color = ?,
+           accent_color = ?,
+           timezone = ?,
+           subscription_status = ?
+         WHERE id = ?`,
+        [
+          nextFantasy,
+          nextCorporate,
+          nextCnpj,
+          nextAddress,
+          nextPhone,
+          nextEmail,
+          nextWebsite,
+          nextSocialJson,
+          nextSlogan,
+          nextLogoUrl,
+          nextPrimaryColor,
+          nextAccentColor,
+          nextTimezone,
+          nextStatus,
+          clinicId,
+        ]
+      );
+
+      await recordAudit(db, {
+        tenantId: clinicId,
+        actorUserId: req.auth!.userId,
+        actorRole: req.auth!.activeRole,
+        action: 'CLINIC_UPDATED_BY_PLATFORM',
+        resourceType: 'CLINIC',
+        resourceId: clinicId,
+        outcome: 'ALLOWED',
+        details: { fantasyName: nextFantasy, cnpj: nextCnpj, subscriptionStatus: nextStatus },
+      });
+
+      res.json({ message: 'Dados da clínica atualizados com sucesso.' });
+    })
+  );
+
+  // Platform Admin: ativar clínica em 1 clique (e opcionalmente liberar gestores pendentes)
+  router.post(
+    '/platform/clinics/:clinicId/activate',
+    requirePermission(db, 'platform:tenants:manage'),
+    asyncRoute(async (req: AuthedRequest, res) => {
+      const { clinicId } = req.params;
+      const activatePendingManagers = Boolean(req.body?.activatePendingManagers ?? true);
+      const clinic = await db.queryOne<{ id: string; fantasy_name: string }>(
+        'SELECT id, fantasy_name FROM clinics WHERE id = ?',
+        [clinicId]
+      );
+      if (!clinic) return res.status(404).json({ error: 'Clínica não encontrada.' });
+
+      await withTransaction(db, async (tx) => {
+        await tx.execute('UPDATE clinics SET subscription_status = ? WHERE id = ?', [
+          SubscriptionStatus.ACTIVE,
+          clinicId,
+        ]);
+
+        if (activatePendingManagers) {
+          const pendingMgrs = await tx.queryAll<{ id: string }>(
+            `SELECT u.id FROM users u
+             INNER JOIN user_roles ur ON ur.user_id = u.id
+             WHERE u.tenant_id = ? AND ur.role = 'CLINIC_MANAGER' AND u.status IN ('PENDING_APPROVAL', 'SUSPENDED')`,
+            [clinicId]
+          );
+          for (const mgr of pendingMgrs) {
+            await tx.execute(
+              'UPDATE users SET status = ?, failed_login_attempts = 0, locked_until = NULL WHERE id = ?',
+              [AccountStatus.ACTIVE, mgr.id]
+            );
+          }
+        }
+
+        await recordAudit(tx, {
+          tenantId: clinicId,
+          actorUserId: req.auth!.userId,
+          actorRole: req.auth!.activeRole,
+          action: 'CLINIC_ACTIVATED_BY_PLATFORM',
+          resourceType: 'CLINIC',
+          resourceId: clinicId,
+          outcome: 'ALLOWED',
+          details: { fantasyName: clinic.fantasy_name, activatePendingManagers },
+        });
+      });
+
+      res.json({ message: `Clínica "${clinic.fantasy_name}" ativada com sucesso.` });
+    })
+  );
+
+  // Platform Admin: adicionar gestor a uma clínica
+  router.post(
+    '/platform/clinics/:clinicId/managers',
+    requirePermission(db, 'platform:tenants:manage'),
+    asyncRoute(async (req: AuthedRequest, res) => {
+      const { clinicId } = req.params;
+      const clinic = await db.queryOne<{ id: string; fantasy_name: string }>(
+        'SELECT id, fantasy_name FROM clinics WHERE id = ?',
+        [clinicId]
+      );
+      if (!clinic) return res.status(404).json({ error: 'Clínica não encontrada.' });
+
+      const name = String(req.body?.name || '').trim();
+      const email = String(req.body?.email || '').trim().toLowerCase();
+      const phone = String(req.body?.phone || '').trim() || null;
+      const suppliedPassword = typeof req.body?.initialPassword === 'string' ? req.body.initialPassword.trim() : '';
+
+      if (name.length < 3 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return res.status(400).json({ error: 'Informe nome completo (mín. 3 letras) e e-mail válido.' });
+      }
+      if (suppliedPassword && suppliedPassword.length < 8) {
+        return res.status(400).json({ error: 'A senha inicial deve ter ao menos 8 caracteres.' });
+      }
+
+      const existing = await db.queryOne<{ id: string }>('SELECT id FROM users WHERE LOWER(email) = ?', [email]);
+      if (existing) {
+        return res.status(409).json({ error: 'Já existe um usuário cadastrado com este e-mail.' });
+      }
+
+      const generated = !suppliedPassword;
+      const tempPassword = suppliedPassword || `Gc@${generateOneTimeToken(8)}`;
+      const mgrId = crypto.randomUUID();
+      const nowIso = new Date().toISOString();
+
+      await withTransaction(db, async (tx) => {
+        await tx.execute(
+          `INSERT INTO users (id, tenant_id, name, email, password_hash, phone, status, email_verified, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+          [mgrId, clinicId, name, email, hashPassword(tempPassword), phone, AccountStatus.ACTIVE, nowIso]
+        );
+        await tx.execute(
+          'INSERT INTO user_roles (id, user_id, tenant_id, role, granted_by, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+          [crypto.randomUUID(), mgrId, clinicId, UserRole.CLINIC_MANAGER, req.auth!.userId, nowIso]
+        );
+        await recordAudit(tx, {
+          tenantId: clinicId,
+          actorUserId: req.auth!.userId,
+          actorRole: req.auth!.activeRole,
+          action: 'CLINIC_MANAGER_CREATED_BY_PLATFORM',
+          resourceType: 'USER',
+          resourceId: mgrId,
+          outcome: 'ALLOWED',
+          details: { clinicName: clinic.fantasy_name, email },
+        });
+      });
+
+      res.status(201).json({
+        id: mgrId,
+        message: 'Gestor criado com sucesso.',
+        temporaryPassword: generated ? tempPassword : null,
+      });
+    })
+  );
+
+  // Platform Admin: estatísticas agregadas não clínicas da plataforma
+  router.get(
+    '/platform/stats',
+    requirePermission(db, 'platform:tenants:manage'),
+    asyncRoute(async (_req, res) => {
+      const roles = await db.queryAll<{ role: string; cnt: number }>(
+        `SELECT role, COUNT(*) AS cnt FROM user_roles GROUP BY role ORDER BY cnt DESC`
+      );
+      const topClinics = await db.queryAll<Record<string, unknown>>(
+        `SELECT c.id, c.fantasy_name AS "fantasyName", c.subscription_status AS "subscriptionStatus",
+                (SELECT COUNT(*) FROM users u WHERE u.tenant_id = c.id) AS "usersCount",
+                (SELECT COUNT(*) FROM professionals p WHERE p.tenant_id = c.id) AS "professionalsCount",
+                (SELECT COUNT(*) FROM clinic_units cu WHERE cu.tenant_id = c.id) AS "unitsCount",
+                (SELECT COUNT(*) FROM patients pt WHERE pt.tenant_id = c.id AND pt.merged_into_patient_id IS NULL) AS "patientsCount"
+         FROM clinics c
+         ORDER BY (SELECT COUNT(*) FROM users u WHERE u.tenant_id = c.id) DESC, c.created_at DESC
+         LIMIT 8`
+      );
+
+      const since7dIso = new Date(Date.now() - 7 * 24 * 3600_000).toISOString();
+      const recentAudit = await db.queryAll<{ action: string; outcome: string; created_at: string }>(
+        `SELECT action, outcome, created_at FROM audit_logs
+         WHERE created_at >= ?
+           AND (action LIKE 'LOGIN_%' OR action LIKE 'PASSWORD_RESET_%' OR action LIKE 'CLINIC_%' OR action LIKE 'REGISTRATION_%' OR action LIKE 'USER_%')
+         ORDER BY created_at DESC LIMIT 2000`,
+        [since7dIso]
+      );
+
+      const days: Array<{ date: string; logins: number; failed: number; resets: number }> = [];
+      const dayMap = new Map<string, { date: string; logins: number; failed: number; resets: number }>();
+      for (let i = 6; i >= 0; i--) {
+        const d = new Date(Date.now() - i * 24 * 3600_000).toISOString().slice(0, 10);
+        const entry = { date: d, logins: 0, failed: 0, resets: 0 };
+        days.push(entry);
+        dayMap.set(d, entry);
+      }
+
+      for (const row of recentAudit) {
+        const d = String(row.created_at || '').slice(0, 10);
+        const bucket = dayMap.get(d);
+        if (!bucket) continue;
+        if (row.action === 'LOGIN_SUCCESS') bucket.logins += 1;
+        else if (row.action.startsWith('LOGIN_FAILED_') || row.action.startsWith('LOGIN_BLOCKED_')) bucket.failed += 1;
+        else if (row.action.startsWith('PASSWORD_RESET_')) bucket.resets += 1;
+      }
+
+      const recentSecurityEvents = await db.queryAll<Record<string, unknown>>(
+        `SELECT al.id, al.action, al.outcome, al.resource_type AS "resourceType",
+                al.created_at AS "createdAt", c.fantasy_name AS "clinicName", u.name AS "actorName"
+         FROM audit_logs al
+         LEFT JOIN clinics c ON c.id = al.tenant_id
+         LEFT JOIN users u ON u.id = al.actor_user_id
+         WHERE al.action IN (
+           'CLINIC_CREATED', 'CLINIC_UPDATED_BY_PLATFORM', 'CLINIC_ACTIVATED_BY_PLATFORM',
+           'CLINIC_SUBSCRIPTION_UPDATED', 'CLINIC_MANAGER_CREATED_BY_PLATFORM',
+           'PASSWORD_RESET_REQUESTED', 'PASSWORD_RESET_COMPLETED',
+           'PASSWORD_RESET_ISSUED_BY_PLATFORM', 'PASSWORD_RESET_BY_PLATFORM_ADMIN',
+           'USER_UNLOCKED_BY_PLATFORM', 'USER_STATUS_UPDATED_BY_PLATFORM',
+           'REGISTRATION_APPROVED', 'REGISTRATION_REJECTED', 'ACCOUNT_LOCKED_BRUTE_FORCE'
+         )
+         ORDER BY al.created_at DESC
+         LIMIT 20`
+      );
+
+      res.json({
+        roleDistribution: roles.map((r) => ({ role: r.role, count: Number(r.cnt ?? 0) })),
+        topClinics: topClinics.map((c) => ({
+          id: String(c.id),
+          fantasyName: String(c.fantasyName),
+          subscriptionStatus: String(c.subscriptionStatus),
+          usersCount: Number(c.usersCount ?? 0),
+          professionalsCount: Number(c.professionalsCount ?? 0),
+          unitsCount: Number(c.unitsCount ?? 0),
+          patientsCount: Number(c.patientsCount ?? 0),
+        })),
+        activity7d: days,
+        recentSecurityEvents,
+      });
+    })
+  );
+
+  // Platform Admin: diretório administrativo de usuários (sem hashes ou segredos)
+  router.get(
+    '/platform/users',
+    requirePermission(db, 'platform:tenants:manage'),
+    asyncRoute(async (req, res) => {
+      const search = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : '';
+      const clinicId = typeof req.query.clinicId === 'string' ? req.query.clinicId.trim() : '';
+      const statusFilter = typeof req.query.status === 'string' ? req.query.status.trim() : '';
+      const roleFilter = typeof req.query.role === 'string' ? req.query.role.trim() : '';
+      const nowIso = new Date().toISOString();
+
+      const where: string[] = [];
+      const params: Array<string | number | null> = [nowIso];
+
+      if (search) {
+        where.push('(LOWER(u.name) LIKE ? OR LOWER(u.email) LIKE ? OR LOWER(COALESCE(c.fantasy_name, \'\')) LIKE ?)');
+        params.push(`%${search}%`, `%${search}%`, `%${search}%`);
+      }
+      if (clinicId) {
+        where.push('u.tenant_id = ?');
+        params.push(clinicId);
+      }
+      if (statusFilter === 'LOCKED') {
+        where.push('u.locked_until IS NOT NULL AND u.locked_until > ?');
+        params.push(nowIso);
+      } else if (statusFilter) {
+        where.push('u.status = ?');
+        params.push(statusFilter);
+      }
+
+      const whereSql = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
+      const rawUsers = await db.queryAll<Record<string, unknown>>(
+        `SELECT u.id, u.tenant_id AS "tenantId", c.fantasy_name AS "clinicName",
+                u.name, u.email, u.phone, u.status, u.email_verified AS "emailVerified",
+                u.mfa_enabled AS "mfaEnabled", u.failed_login_attempts AS "failedLoginAttempts",
+                u.locked_until AS "lockedUntil", u.created_at AS "createdAt",
+                (SELECT MAX(prt.created_at) FROM password_reset_tokens prt
+                 WHERE prt.user_id = u.id AND prt.used_at IS NULL AND prt.expires_at > ?) AS "activeResetRequestedAt"
+         FROM users u
+         LEFT JOIN clinics c ON c.id = u.tenant_id
+         ${whereSql}
+         ORDER BY u.created_at DESC
+         LIMIT 200`,
+        params
+      );
+
+      const allRoles = await db.queryAll<{ user_id: string; role: string }>(
+        'SELECT user_id, role FROM user_roles'
+      );
+      const rolesByUser = new Map<string, string[]>();
+      for (const r of allRoles) {
+        const list = rolesByUser.get(r.user_id) ?? [];
+        list.push(r.role);
+        rolesByUser.set(r.user_id, list);
+      }
+
+      let users = rawUsers.map((u) => {
+        const id = String(u.id);
+        const lockedUntil = u.lockedUntil ? String(u.lockedUntil) : null;
+        return {
+          id,
+          tenantId: u.tenantId ? String(u.tenantId) : null,
+          clinicName: u.clinicName ? String(u.clinicName) : null,
+          name: String(u.name),
+          email: String(u.email),
+          phone: u.phone ? String(u.phone) : null,
+          status: String(u.status),
+          emailVerified: Boolean(u.emailVerified),
+          mfaEnabled: Boolean(u.mfaEnabled),
+          failedLoginAttempts: Number(u.failedLoginAttempts ?? 0),
+          lockedUntil,
+          isLocked: Boolean(lockedUntil && lockedUntil > nowIso),
+          activeResetRequestedAt: u.activeResetRequestedAt ? String(u.activeResetRequestedAt) : null,
+          roles: rolesByUser.get(id) ?? [],
+          createdAt: String(u.createdAt),
+        };
+      });
+
+      if (roleFilter) {
+        users = users.filter((u) => u.roles.includes(roleFilter));
+      }
+
+      res.json({ users });
+    })
+  );
+
+  // Platform Admin: alterar status ou liberar conta de usuário
+  router.patch(
+    '/platform/users/:userId/status',
+    requirePermission(db, 'platform:tenants:manage'),
+    asyncRoute(async (req: AuthedRequest, res) => {
+      const { userId } = req.params;
+      const nextStatus = String(req.body?.status || '').trim();
+      const allowedStatuses = new Set<string>([
+        AccountStatus.ACTIVE,
+        AccountStatus.SUSPENDED,
+        AccountStatus.REJECTED,
+        AccountStatus.PENDING_APPROVAL,
+      ]);
+      if (!allowedStatuses.has(nextStatus)) {
+        return res.status(400).json({ error: 'Status de usuário inválido.' });
+      }
+      if (userId === req.auth!.userId && nextStatus !== AccountStatus.ACTIVE) {
+        return res.status(400).json({ error: 'Você não pode suspender ou desativar sua própria conta de administrador.' });
+      }
+
+      const target = await db.queryOne<{ id: string; tenant_id: string | null; email: string }>(
+        'SELECT id, tenant_id, email FROM users WHERE id = ?',
+        [userId]
+      );
+      if (!target) return res.status(404).json({ error: 'Usuário não encontrado.' });
+
+      const nowIso = new Date().toISOString();
+      await withTransaction(db, async (tx) => {
+        if (nextStatus === AccountStatus.ACTIVE) {
+          await tx.execute(
+            'UPDATE users SET status = ?, failed_login_attempts = 0, locked_until = NULL WHERE id = ?',
+            [nextStatus, userId]
+          );
+        } else {
+          await tx.execute('UPDATE users SET status = ? WHERE id = ?', [nextStatus, userId]);
+          await tx.execute('UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL', [
+            nowIso,
+            userId,
+          ]);
+        }
+
+        await recordAudit(tx, {
+          tenantId: target.tenant_id,
+          actorUserId: req.auth!.userId,
+          actorRole: req.auth!.activeRole,
+          action: 'USER_STATUS_UPDATED_BY_PLATFORM',
+          resourceType: 'USER',
+          resourceId: userId,
+          outcome: 'ALLOWED',
+          details: { status: nextStatus, targetEmail: target.email },
+        });
+      });
+
+      res.json({ message: 'Status do usuário atualizado.' });
+    })
+  );
+
+  // Platform Admin: desbloquear usuário bloqueado por tentativas inválidas
+  router.post(
+    '/platform/users/:userId/unlock',
+    requirePermission(db, 'platform:tenants:manage'),
+    asyncRoute(async (req: AuthedRequest, res) => {
+      const { userId } = req.params;
+      const target = await db.queryOne<{ id: string; tenant_id: string | null; email: string; status: string }>(
+        'SELECT id, tenant_id, email, status FROM users WHERE id = ?',
+        [userId]
+      );
+      if (!target) return res.status(404).json({ error: 'Usuário não encontrado.' });
+
+      const nextStatus = target.status === AccountStatus.LOCKED ? AccountStatus.ACTIVE : target.status;
+      await db.execute(
+        'UPDATE users SET status = ?, failed_login_attempts = 0, locked_until = NULL WHERE id = ?',
+        [nextStatus, userId]
+      );
+
+      await recordAudit(db, {
+        tenantId: target.tenant_id,
+        actorUserId: req.auth!.userId,
+        actorRole: req.auth!.activeRole,
+        action: 'USER_UNLOCKED_BY_PLATFORM',
+        resourceType: 'USER',
+        resourceId: userId,
+        outcome: 'ALLOWED',
+        details: { targetEmail: target.email },
+      });
+
+      res.json({ message: 'Conta desbloqueada com sucesso.' });
+    })
+  );
+
+  // Platform Admin: listar solicitações abertas de redefinição de senha (sem token_hash)
+  router.get(
+    '/platform/password-resets',
+    requirePermission(db, 'platform:tenants:manage'),
+    asyncRoute(async (_req, res) => {
+      const nowIso = new Date().toISOString();
+      const requests = await db.queryAll<Record<string, unknown>>(
+        `SELECT prt.id, prt.user_id AS "userId", prt.created_at AS "requestedAt", prt.expires_at AS "expiresAt",
+                u.name AS "userName", u.email AS "userEmail", u.status AS "userStatus",
+                u.failed_login_attempts AS "failedLoginAttempts", u.locked_until AS "lockedUntil",
+                u.tenant_id AS "tenantId", c.fantasy_name AS "clinicName"
+         FROM password_reset_tokens prt
+         INNER JOIN users u ON u.id = prt.user_id
+         LEFT JOIN clinics c ON c.id = u.tenant_id
+         WHERE prt.used_at IS NULL AND prt.expires_at > ?
+         ORDER BY prt.created_at DESC
+         LIMIT 100`,
+        [nowIso]
+      );
+
+      res.json({
+        requests: requests.map((r) => ({
+          id: String(r.id),
+          userId: String(r.userId),
+          userName: String(r.userName),
+          userEmail: String(r.userEmail),
+          userStatus: String(r.userStatus),
+          failedLoginAttempts: Number(r.failedLoginAttempts ?? 0),
+          isLocked: Boolean(r.lockedUntil && String(r.lockedUntil) > nowIso),
+          tenantId: r.tenantId ? String(r.tenantId) : null,
+          clinicName: r.clinicName ? String(r.clinicName) : 'Plataforma',
+          requestedAt: String(r.requestedAt),
+          expiresAt: String(r.expiresAt),
+        })),
+      });
+    })
+  );
+
+  // Platform Admin: emitir novo token temporário de redefinição de senha para um usuário
+  router.post(
+    '/platform/users/:userId/password-reset/issue',
+    requirePermission(db, 'platform:tenants:manage'),
+    asyncRoute(async (req: AuthedRequest, res) => {
+      const { userId } = req.params;
+      const target = await db.queryOne<{ id: string; tenant_id: string | null; name: string; email: string }>(
+        'SELECT id, tenant_id, name, email FROM users WHERE id = ?',
+        [userId]
+      );
+      if (!target) return res.status(404).json({ error: 'Usuário não encontrado.' });
+
+      const rawToken = generateOpaqueToken(16);
+      const nowIso = new Date().toISOString();
+      const expiresAtIso = new Date(Date.now() + 60 * 60_000).toISOString();
+
+      await withTransaction(db, async (tx) => {
+        await tx.execute(
+          'UPDATE password_reset_tokens SET used_at = ? WHERE user_id = ? AND used_at IS NULL',
+          [nowIso, userId]
+        );
+        await tx.execute(
+          'INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)',
+          [crypto.randomUUID(), userId, sha256(rawToken), expiresAtIso, nowIso]
+        );
+        await tx.execute('UPDATE users SET failed_login_attempts = 0, locked_until = NULL WHERE id = ?', [userId]);
+        await recordAudit(tx, {
+          tenantId: target.tenant_id,
+          actorUserId: req.auth!.userId,
+          actorRole: req.auth!.activeRole,
+          action: 'PASSWORD_RESET_ISSUED_BY_PLATFORM',
+          resourceType: 'USER',
+          resourceId: userId,
+          outcome: 'ALLOWED',
+          details: { targetEmail: target.email, expiresAt: expiresAtIso },
+        });
+      });
+
+      res.json({
+        message: 'Token de redefinição gerado (válido por 60 minutos).',
+        resetToken: rawToken,
+        expiresAt: expiresAtIso,
+        userEmail: target.email,
+        userName: target.name,
+      });
+    })
+  );
+
+  // Platform Admin: definir ou gerar senha temporária e revogar sessões ativas do usuário
+  router.post(
+    '/platform/users/:userId/password-reset/set-temp',
+    requirePermission(db, 'platform:tenants:manage'),
+    asyncRoute(async (req: AuthedRequest, res) => {
+      const { userId } = req.params;
+      const target = await db.queryOne<{ id: string; tenant_id: string | null; name: string; email: string }>(
+        'SELECT id, tenant_id, name, email FROM users WHERE id = ?',
+        [userId]
+      );
+      if (!target) return res.status(404).json({ error: 'Usuário não encontrado.' });
+
+      const provided = typeof req.body?.newPassword === 'string' ? req.body.newPassword.trim() : '';
+      if (provided && provided.length < 8) {
+        return res.status(400).json({ error: 'A senha temporária deve ter ao menos 8 caracteres.' });
+      }
+      const autoGenerated = !provided;
+      const tempPassword = provided || `Gc@${generateOneTimeToken(8)}`;
+      const nowIso = new Date().toISOString();
+
+      await withTransaction(db, async (tx) => {
+        await tx.execute(
+          'UPDATE users SET password_hash = ?, failed_login_attempts = 0, locked_until = NULL WHERE id = ?',
+          [hashPassword(tempPassword), userId]
+        );
+        await tx.execute(
+          'UPDATE password_reset_tokens SET used_at = ? WHERE user_id = ? AND used_at IS NULL',
+          [nowIso, userId]
+        );
+        await tx.execute(
+          'UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL',
+          [nowIso, userId]
+        );
+        await recordAudit(tx, {
+          tenantId: target.tenant_id,
+          actorUserId: req.auth!.userId,
+          actorRole: req.auth!.activeRole,
+          action: 'PASSWORD_RESET_BY_PLATFORM_ADMIN',
+          resourceType: 'USER',
+          resourceId: userId,
+          outcome: 'ALLOWED',
+          details: { targetEmail: target.email, autoGenerated },
+        });
+      });
+
+      res.json({
+        message: 'Senha atualizada e sessões anteriores encerradas com segurança.',
+        temporaryPassword: autoGenerated ? tempPassword : null,
+        userEmail: target.email,
+        userName: target.name,
+      });
+    })
+  );
+
+  // Platform Admin: fila global de autocadastros (pacientes e profissionais)
+  router.get(
+    '/platform/registrations',
+    requirePermission(db, 'platform:tenants:manage'),
+    asyncRoute(async (req, res) => {
+      const status = typeof req.query.status === 'string' ? req.query.status.trim() : '';
+      const params: Array<string> = [];
+      let whereSql = '';
+      if (status) {
+        whereSql = 'WHERE sr.status = ?';
+        params.push(status);
+      }
+
+      const registrations = await db.queryAll<Record<string, unknown>>(
+        `SELECT sr.id, sr.tenant_id AS "tenantId", c.fantasy_name AS "clinicName",
+                c.subscription_status AS "clinicSubscriptionStatus",
+                sr.user_id AS "userId", sr.user_type AS "userType",
+                sr.full_name AS "fullName", sr.email, sr.phone,
+                sr.specialty, sr.council_type AS "councilType", sr.council_number AS "councilNumber",
+                sr.council_uf AS "councilUf", sr.status, sr.review_notes AS "reviewNotes",
+                sr.created_at AS "createdAt", sr.reviewed_at AS "reviewedAt"
+         FROM self_registrations sr
+         INNER JOIN clinics c ON c.id = sr.tenant_id
+         ${whereSql}
+         ORDER BY CASE WHEN sr.status = 'PENDING_APPROVAL' THEN 0 ELSE 1 END, sr.created_at DESC
+         LIMIT 150`,
+        params
+      );
+
+      res.json({ registrations });
+    })
+  );
+
+  // Platform Admin: aprovar ou rejeitar autocadastro pendente
+  router.post(
+    '/platform/registrations/:registrationId/review',
+    requirePermission(db, 'platform:tenants:manage'),
+    asyncRoute(async (req: AuthedRequest, res) => {
+      const { registrationId } = req.params;
+      const decision = req.body?.decision === 'APPROVE' ? 'APPROVE' : req.body?.decision === 'REJECT' ? 'REJECT' : null;
+      const reviewNotes = typeof req.body?.reviewNotes === 'string' ? req.body.reviewNotes.trim().slice(0, 500) : '';
+      if (!decision) {
+        return res.status(400).json({ error: 'Decisão inválida (use APPROVE ou REJECT).' });
+      }
+
+      const reg = await db.queryOne<{
+        id: string;
+        tenant_id: string;
+        user_id: string;
+        user_type: string;
+        full_name: string;
+        email: string;
+        phone: string;
+        cpf_masked: string | null;
+        birth_date: string | null;
+        specialty: string | null;
+        council_type: string | null;
+        council_number: string | null;
+        council_uf: string | null;
+        status: string;
+      }>('SELECT * FROM self_registrations WHERE id = ?', [registrationId]);
+
+      if (!reg) return res.status(404).json({ error: 'Autocadastro não encontrado.' });
+      if (reg.status !== 'PENDING_APPROVAL') {
+        return res.status(409).json({ error: 'Este autocadastro já foi analisado anteriormente.' });
+      }
+
+      const nextRegStatus = decision === 'APPROVE' ? 'APPROVED' : 'REJECTED';
+      const nextUserStatus = decision === 'APPROVE' ? AccountStatus.ACTIVE : AccountStatus.REJECTED;
+      const nowIso = new Date().toISOString();
+
+      await withTransaction(db, async (tx) => {
+        await tx.execute(
+          `UPDATE self_registrations
+           SET status = ?, reviewed_by_user_id = ?, reviewed_at = ?, review_notes = ?
+           WHERE id = ?`,
+          [nextRegStatus, req.auth!.userId, nowIso, reviewNotes || null, reg.id]
+        );
+        await tx.execute('UPDATE users SET status = ? WHERE id = ?', [nextUserStatus, reg.user_id]);
+
+        if (decision === 'APPROVE') {
+          if (reg.user_type === 'PATIENT') {
+            const existingPatient = await tx.queryOne('SELECT id FROM patients WHERE user_id = ?', [reg.user_id]);
+            if (!existingPatient) {
+              await tx.execute(
+                `INSERT INTO patients (
+                   id, tenant_id, user_id, full_name, birth_date, cpf_masked, phone, email,
+                   contact_preference, communication_consent, created_at
+                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'WHATSAPP', 1, ?)`,
+                [
+                  `pat-${crypto.randomUUID().slice(0, 8)}`,
+                  reg.tenant_id,
+                  reg.user_id,
+                  reg.full_name,
+                  reg.birth_date || '1990-01-01',
+                  reg.cpf_masked,
+                  reg.phone,
+                  reg.email,
+                  nowIso,
+                ]
+              );
+            }
+          } else {
+            const existingProf = await tx.queryOne('SELECT id FROM professionals WHERE user_id = ?', [reg.user_id]);
+            if (!existingProf) {
+              const defaultSchedule = [
+                { dayOfWeek: 0, startTime: '00:00', endTime: '00:00', enabled: false },
+                { dayOfWeek: 1, startTime: '08:00', endTime: '18:00', enabled: true },
+                { dayOfWeek: 2, startTime: '08:00', endTime: '18:00', enabled: true },
+                { dayOfWeek: 3, startTime: '08:00', endTime: '18:00', enabled: true },
+                { dayOfWeek: 4, startTime: '08:00', endTime: '18:00', enabled: true },
+                { dayOfWeek: 5, startTime: '08:00', endTime: '17:00', enabled: true },
+                { dayOfWeek: 6, startTime: '08:00', endTime: '12:00', enabled: false },
+              ];
+              await tx.execute(
+                `INSERT INTO professionals (
+                   id, tenant_id, user_id, full_name, specialty, council_type, council_number, council_uf,
+                   verification_status, verified_by_user_id, verified_at, verification_evidence,
+                   work_schedule_json, commission_rate_bps, active
+                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 6000, 1)`,
+                [
+                  `prof-${crypto.randomUUID().slice(0, 8)}`,
+                  reg.tenant_id,
+                  reg.user_id,
+                  reg.full_name,
+                  reg.specialty || 'Multiprofissional',
+                  reg.council_type || 'OUTRO',
+                  reg.council_number || 'N/A',
+                  reg.council_uf || 'SP',
+                  CouncilVerificationStatus.VERIFIED,
+                  req.auth!.userId,
+                  nowIso,
+                  reviewNotes || 'Aprovado pela administração da plataforma.',
+                  JSON.stringify(defaultSchedule),
+                ]
+              );
+            }
+          }
+        }
+
+        await recordAudit(tx, {
+          tenantId: reg.tenant_id,
+          actorUserId: req.auth!.userId,
+          actorRole: req.auth!.activeRole,
+          action: decision === 'APPROVE' ? 'REGISTRATION_APPROVED' : 'REGISTRATION_REJECTED',
+          resourceType: 'SELF_REGISTRATION',
+          resourceId: reg.id,
+          outcome: 'ALLOWED',
+          details: { userType: reg.user_type, targetUserId: reg.user_id, approvedByPlatform: true },
+        });
+      });
+
+      res.json({
+        message: decision === 'APPROVE' ? 'Cadastro aprovado e acesso liberado.' : 'Cadastro rejeitado.',
+      });
     })
   );
 

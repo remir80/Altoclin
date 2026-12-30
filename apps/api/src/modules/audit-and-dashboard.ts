@@ -12,15 +12,96 @@ export function createDashboardAndAuditRouter(db: AppDatabase): Router {
     asyncRoute(async (req: AuthedRequest, res) => {
       const auth = req.auth!;
       if (auth.activeRole === UserRole.PLATFORM_ADMIN) {
+        const nowIso = new Date().toISOString();
+        const last24hIso = new Date(Date.now() - 24 * 3600_000).toISOString();
+        const last7dIso = new Date(Date.now() - 7 * 24 * 3600_000).toISOString();
+        const last30dIso = new Date(Date.now() - 30 * 24 * 3600_000).toISOString();
+
         const counts = (await db.queryOne<Record<string, number>>(
           `SELECT COUNT(*) AS "totalClinics",
                   COALESCE(SUM(CASE WHEN subscription_status = 'ACTIVE' THEN 1 ELSE 0 END), 0) AS "activeClinics",
                   COALESCE(SUM(CASE WHEN subscription_status = 'TRIAL' THEN 1 ELSE 0 END), 0) AS "trialClinics",
-                  COALESCE(SUM(CASE WHEN subscription_status = 'SUSPENDED' THEN 1 ELSE 0 END), 0) AS "suspendedClinics"
-           FROM clinics`
+                  COALESCE(SUM(CASE WHEN subscription_status = 'PAST_DUE' THEN 1 ELSE 0 END), 0) AS "pastDueClinics",
+                  COALESCE(SUM(CASE WHEN subscription_status = 'SUSPENDED' THEN 1 ELSE 0 END), 0) AS "suspendedClinics",
+                  COALESCE(SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END), 0) AS "newClinics30d"
+           FROM clinics`,
+          [last30dIso]
         ))!;
-        const usersRow = await db.queryOne<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM users');
-        return res.json({ role: auth.activeRole, metrics: { ...counts, totalUsers: Number(usersRow?.cnt ?? 0) } });
+
+        const userCounts = (await db.queryOne<Record<string, number>>(
+          `SELECT COUNT(*) AS "totalUsers",
+                  COALESCE(SUM(CASE WHEN status = 'ACTIVE' THEN 1 ELSE 0 END), 0) AS "activeUsers",
+                  COALESCE(SUM(CASE WHEN status = 'PENDING_APPROVAL' THEN 1 ELSE 0 END), 0) AS "pendingUsers",
+                  COALESCE(SUM(CASE WHEN status = 'SUSPENDED' THEN 1 ELSE 0 END), 0) AS "suspendedUsers",
+                  COALESCE(SUM(CASE WHEN status = 'REJECTED' THEN 1 ELSE 0 END), 0) AS "rejectedUsers",
+                  COALESCE(SUM(CASE WHEN mfa_enabled = 1 THEN 1 ELSE 0 END), 0) AS "mfaUsers",
+                  COALESCE(SUM(CASE WHEN locked_until IS NOT NULL AND locked_until > ? THEN 1 ELSE 0 END), 0) AS "lockedUsers",
+                  COALESCE(SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END), 0) AS "newUsers30d"
+           FROM users`,
+          [nowIso, last30dIso]
+        ))!;
+
+        const structureCounts = await Promise.all([
+          db.queryOne<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM clinic_units'),
+          db.queryOne<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM clinic_rooms'),
+          db.queryOne<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM professionals'),
+          db.queryOne<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM patients WHERE merged_into_patient_id IS NULL'),
+          db.queryOne<{ cnt: number }>(
+            `SELECT COUNT(*) AS cnt FROM self_registrations WHERE status = 'PENDING_APPROVAL'`
+          ),
+          db.queryOne<{ cnt: number }>(
+            `SELECT COUNT(*) AS cnt FROM password_reset_tokens WHERE used_at IS NULL AND expires_at > ?`,
+            [nowIso]
+          ),
+          db.queryOne<{ cnt: number }>(
+            `SELECT COUNT(*) AS cnt FROM sessions WHERE revoked_at IS NULL AND expires_at > ?`,
+            [nowIso]
+          ),
+        ]);
+
+        const auditStats = (await db.queryOne<Record<string, number>>(
+          `SELECT COALESCE(SUM(CASE WHEN action = 'LOGIN_SUCCESS' AND created_at >= ? THEN 1 ELSE 0 END), 0) AS "logins24h",
+                  COALESCE(SUM(CASE WHEN action = 'LOGIN_SUCCESS' AND created_at >= ? THEN 1 ELSE 0 END), 0) AS "logins7d",
+                  COALESCE(SUM(CASE WHEN (action LIKE 'LOGIN_FAILED_%' OR action LIKE 'LOGIN_BLOCKED_%') AND created_at >= ? THEN 1 ELSE 0 END), 0) AS "failedLogins24h",
+                  COALESCE(SUM(CASE WHEN action LIKE 'PASSWORD_RESET_%' AND created_at >= ? THEN 1 ELSE 0 END), 0) AS "passwordResets7d",
+                  COALESCE(SUM(CASE WHEN outcome = 'DENIED' AND created_at >= ? THEN 1 ELSE 0 END), 0) AS "deniedEvents24h"
+           FROM audit_logs`,
+          [last24hIso, last7dIso, last24hIso, last7dIso, last24hIso]
+        ))!;
+
+        const toNum = (v: unknown) => Number(v ?? 0);
+
+        return res.json({
+          role: auth.activeRole,
+          metrics: {
+            totalClinics: toNum(counts?.totalClinics),
+            activeClinics: toNum(counts?.activeClinics),
+            trialClinics: toNum(counts?.trialClinics),
+            pastDueClinics: toNum(counts?.pastDueClinics),
+            suspendedClinics: toNum(counts?.suspendedClinics),
+            newClinics30d: toNum(counts?.newClinics30d),
+            totalUsers: toNum(userCounts?.totalUsers),
+            activeUsers: toNum(userCounts?.activeUsers),
+            pendingUsers: toNum(userCounts?.pendingUsers),
+            suspendedUsers: toNum(userCounts?.suspendedUsers),
+            rejectedUsers: toNum(userCounts?.rejectedUsers),
+            mfaUsers: toNum(userCounts?.mfaUsers),
+            lockedUsers: toNum(userCounts?.lockedUsers),
+            newUsers30d: toNum(userCounts?.newUsers30d),
+            totalUnits: toNum(structureCounts[0]?.cnt),
+            totalRooms: toNum(structureCounts[1]?.cnt),
+            totalProfessionals: toNum(structureCounts[2]?.cnt),
+            totalPatientsCount: toNum(structureCounts[3]?.cnt),
+            pendingRegistrations: toNum(structureCounts[4]?.cnt),
+            pendingPasswordResets: toNum(structureCounts[5]?.cnt),
+            activeSessions: toNum(structureCounts[6]?.cnt),
+            logins24h: toNum(auditStats?.logins24h),
+            logins7d: toNum(auditStats?.logins7d),
+            failedLogins24h: toNum(auditStats?.failedLogins24h),
+            passwordResets7d: toNum(auditStats?.passwordResets7d),
+            deniedEvents24h: toNum(auditStats?.deniedEvents24h),
+          },
+        });
       }
 
       const tenantId = auth.tenantId!;
