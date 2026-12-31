@@ -1,17 +1,35 @@
 import React, { useState } from 'react';
 import {
-  ArrowUpRight,
+  Activity,
+  ArrowRight,
+  Baby,
+  Building2,
+  Calendar,
   ChevronDown,
   Clock,
+  Facebook,
   Globe,
+  Heart,
+  Instagram,
+  Linkedin,
   Mail,
   MapPin,
   Menu,
   MessageCircle,
+  Monitor,
   Phone,
+  ShieldCheck,
+  Smile,
   Stethoscope,
+  Users,
   X,
 } from 'lucide-react';
+import siteHeroDoctorEmerald from '@/src/assets/images/site_hero_doctor_emerald_1798738216277.jpg';
+import siteHeroFamilyWarm from '@/src/assets/images/site_hero_family_warm_1798738214334.jpg';
+import siteReceptionWood from '@/src/assets/images/site_reception_wood_1798738215121.jpg';
+import siteSpecMedical from '@/src/assets/images/site_spec_medical_1798738216202.jpg';
+import siteSpecTherapy from '@/src/assets/images/site_spec_therapy_1798738214945.jpg';
+import siteCtaHandsHeart from '@/src/assets/images/site_cta_hands_heart_1798738216823.jpg';
 import heroModernReception from '@/src/assets/images/clinic_hero_modern_reception_1798634166267.jpg';
 import heroMultidisciplinary from '@/src/assets/images/clinic_hero_multidisciplinary_1798634167970.jpg';
 import heroHumanized from '@/src/assets/images/clinic_hero_humanized_1798634166758.jpg';
@@ -113,36 +131,45 @@ export const SITE_TEMPLATE_CATALOG: SiteTemplateMeta[] = [
   {
     key: 'MODERNA',
     name: 'Clínica Moderna',
-    subtitle: 'Arquitetura limpa e foco em agendamento',
-    bestFor: 'Clínicas urbanas, diagnósticos e atendimento particular',
-    defaultImage: heroModernReception,
+    subtitle: 'Hero esmeralda com faixa de diferenciais, cards com foto e rodapé escuro',
+    bestFor: 'Clínicas integradas, atendimento humanizado e especialidades',
+    defaultImage: siteHeroDoctorEmerald,
   },
   {
     key: 'ESPECIALIDADES',
     name: 'Multiespecialidades',
-    subtitle: 'Faixa institucional escura e catálogo numerado',
-    bestFor: 'Centros integrados com diversas áreas e equipes',
-    defaultImage: heroMultidisciplinary,
+    subtitle: 'Hero claro em azul-marinho e dourado com barra flutuante e equipe em destaque',
+    bestFor: 'Clínicas completas com múltiplas áreas e foco familiar',
+    defaultImage: siteHeroFamilyWarm,
   },
   {
     key: 'ACOLHEDOR',
     name: 'Acolhedor & Humanizado',
-    subtitle: 'Tipografia editorial serena e ritmo amplo',
+    subtitle: 'Padrão editorial Vitta harmonizado com as cores da clínica',
     bestFor: 'Fonoaudiologia, psicologia, pediatria e reabilitação',
     defaultImage: heroHumanized,
   },
   {
     key: 'CONSULTORIO',
     name: 'Consultório Direto',
-    subtitle: 'Página enxuta com informações e ação rápida',
-    bestFor: 'Consultórios individuais ou equipes compactas',
-    defaultImage: heroMinimal,
+    subtitle: 'Padrão editorial VidaPlena harmonizado com as cores da clínica',
+    bestFor: 'Consultórios compactos e clínicas com identidade própria',
+    defaultImage: heroModernReception,
   },
 ];
 
 export function getTemplateDefaultImage(key: ClinicSiteTemplateKey): string {
-  return SITE_TEMPLATE_CATALOG.find((t) => t.key === key)?.defaultImage ?? heroModernReception;
+  return SITE_TEMPLATE_CATALOG.find((t) => t.key === key)?.defaultImage ?? siteHeroDoctorEmerald;
 }
+
+const SPECIALTY_PHOTOS = [
+  siteSpecMedical,
+  heroHumanized,
+  siteSpecTherapy,
+  heroMultidisciplinary,
+  heroMinimal,
+  siteReceptionWood,
+];
 
 function safeHref(url: string | null | undefined): string | null {
   if (!url) return null;
@@ -191,6 +218,22 @@ function hexToRgb(hex: string): { r: number; g: number; b: number } | null {
   };
 }
 
+function mixHex(hexA: string, hexB: string, ratioB: number): string {
+  const a = hexToRgb(hexA);
+  const b = hexToRgb(hexB);
+  if (!a || !b) return hexA;
+  const clamped = Math.max(0, Math.min(1, ratioB));
+  const mix = (x: number, y: number) => Math.round(x * (1 - clamped) + y * clamped);
+  const toHex = (n: number) => n.toString(16).padStart(2, '0');
+  return `#${toHex(mix(a.r, b.r))}${toHex(mix(a.g, b.g))}${toHex(mix(a.b, b.b))}`;
+}
+
+function rgba(hex: string, alpha: number): string {
+  const rgb = hexToRgb(hex);
+  if (!rgb) return `rgba(11, 67, 59, ${alpha})`;
+  return `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${alpha})`;
+}
+
 function getReadableTextOnColor(hex: string): string {
   const rgb = hexToRgb(hex);
   if (!rgb) return '#FFFFFF';
@@ -199,7 +242,7 @@ function getReadableTextOnColor(hex: string): string {
     return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
   };
   const lum = 0.2126 * toLinear(rgb.r) + 0.7152 * toLinear(rgb.g) + 0.0722 * toLinear(rgb.b);
-  return lum > 0.45 ? '#15221E' : '#FFFFFF';
+  return lum > 0.5 ? '#12211E' : '#FFFFFF';
 }
 
 function getInitials(name: string): string {
@@ -210,6 +253,17 @@ function getInitials(name: string): string {
   if (parts.length === 0) return 'CL';
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+function getSpecialtyIcon(name: string) {
+  const lower = name.toLowerCase();
+  if (lower.includes('cardio') || lower.includes('coração') || lower.includes('coracao')) return Heart;
+  if (lower.includes('pediatr') || lower.includes('infantil') || lower.includes('crianç')) return Baby;
+  if (lower.includes('odonto') || lower.includes('dent')) return Smile;
+  if (lower.includes('fisio') || lower.includes('orto') || lower.includes('reab') || lower.includes('fono')) {
+    return Activity;
+  }
+  return Stethoscope;
 }
 
 function ResilientPhoto({
@@ -251,16 +305,51 @@ function ResilientPhoto({
   );
 }
 
-function ClinicBrandMark({
+function HeartBrandEmblem({
+  color,
+  size = 'md',
+}: {
+  color: string;
+  size?: 'sm' | 'md' | 'lg';
+}) {
+  const dim = size === 'lg' ? 'w-12 h-12' : size === 'sm' ? 'w-7 h-7' : 'w-9 h-9';
+  return (
+    <svg
+      viewBox="0 0 48 44"
+      fill="none"
+      aria-hidden="true"
+      className={`${dim} shrink-0`}
+    >
+      <path
+        d="M24 40C24 40 6 28.4 6 14.8C6 9.3 10.3 5 15.8 5C19.3 5 22.4 6.8 24 9.6C25.6 6.8 28.7 5 32.2 5C37.7 5 42 9.3 42 14.8C42 28.4 24 40 24 40Z"
+        stroke={color}
+        strokeWidth="3.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M17 19.5C18.8 17.3 21.8 17.3 24 20.1C26.2 17.3 29.2 17.3 31 19.5"
+        stroke={color}
+        strokeWidth="2.8"
+        strokeLinecap="round"
+      />
+      <circle cx="24" cy="14" r="2.2" fill={color} />
+    </svg>
+  );
+}
+
+function ClinicBrandLockup({
   name,
   logoUrl,
+  primaryColor,
   onDark = false,
-  fontClass = '',
+  compact = false,
 }: {
   name: string;
   logoUrl: string | null;
+  primaryColor: string;
   onDark?: boolean;
-  fontClass?: string;
+  compact?: boolean;
 }) {
   const [failed, setFailed] = useState(false);
   const safeLogo = !failed ? safeImgSrc(logoUrl) : null;
@@ -268,29 +357,149 @@ function ClinicBrandMark({
   return (
     <a
       href="#topo"
-      className={`inline-flex items-center gap-2.5 whitespace-nowrap shrink-0 text-base sm:text-lg font-bold tracking-tight ${
-        onDark ? 'text-white' : 'text-[#18231F]'
-      } ${fontClass}`}
+      className="inline-flex items-center gap-2.5 whitespace-nowrap shrink-0 group"
     >
-      {safeLogo && (
+      {safeLogo ? (
         <img
           src={safeLogo}
           alt={`Logo ${name}`}
           referrerPolicy="no-referrer"
           onError={() => setFailed(true)}
-          className="w-8 h-8 object-contain rounded-md bg-white/90 p-0.5 shrink-0"
+          className={`${compact ? 'w-9 h-9' : 'w-10 h-10'} object-contain rounded-lg bg-white/95 p-0.5 shrink-0`}
+        />
+      ) : (
+        <HeartBrandEmblem
+          color={onDark ? '#FFFFFF' : primaryColor}
+          size={compact ? 'sm' : 'md'}
         />
       )}
-      <span className="truncate max-w-[200px] sm:max-w-[260px]">{name}</span>
+      <span
+        className={`font-['Playfair_Display',serif] font-bold tracking-tight truncate max-w-[180px] sm:max-w-[230px] ${
+          compact ? 'text-lg sm:text-xl' : 'text-xl sm:text-2xl'
+        } ${onDark ? 'text-white' : 'text-[#132925]'}`}
+      >
+        {name}
+      </span>
     </a>
+  );
+}
+
+function buildNavItems(site: PublicClinicSiteBundle['site']): Array<{ href: string; label: string }> {
+  const items: Array<{ href: string; label: string }> = [{ href: '#topo', label: 'Início' }];
+  if (site.showAbout) items.push({ href: '#sobre', label: 'A Clínica' });
+  if (site.showSpecialties) items.push({ href: '#especialidades', label: 'Especialidades' });
+  if (site.showProfessionals) items.push({ href: '#equipe', label: 'Profissionais' });
+  items.push({ href: '#contato', label: 'Contato' });
+  return items.slice(0, 5);
+}
+
+function EditorialHeader({
+  clinicName,
+  logoUrl,
+  navItems,
+  ctaLabel,
+  registerUrl,
+  brandColor,
+  ctaBg,
+  ctaText,
+  activeUnderlineColor,
+  isPreview = false,
+}: {
+  clinicName: string;
+  logoUrl: string | null;
+  navItems: Array<{ href: string; label: string }>;
+  ctaLabel: string;
+  registerUrl: string;
+  brandColor: string;
+  ctaBg: string;
+  ctaText: string;
+  activeUnderlineColor: string;
+  isPreview?: boolean;
+}) {
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  return (
+    <header
+      className={`${
+        isPreview ? 'relative' : 'sticky top-0 z-30'
+      } bg-white/98 backdrop-blur-sm border-b border-[#E7ECE9]`}
+    >
+      <div className="max-w-7xl mx-auto px-5 sm:px-8 h-20 flex items-center justify-between gap-6">
+        <ClinicBrandLockup
+          name={clinicName}
+          logoUrl={logoUrl}
+          primaryColor={brandColor}
+          compact
+        />
+
+        <nav className="hidden lg:flex items-center gap-7 text-[15px] font-medium text-[#243632]">
+          {navItems.map((item, idx) => (
+            <a
+              key={item.href}
+              href={item.href}
+              className="relative py-1 whitespace-nowrap shrink-0 transition-colors hover:opacity-75"
+              style={idx === 0 ? { color: brandColor, fontWeight: 600 } : undefined}
+            >
+              {item.label}
+              {idx === 0 && (
+                <span
+                  aria-hidden="true"
+                  className="absolute left-0 right-0 -bottom-0.5 h-[2.5px] rounded-full"
+                  style={{ backgroundColor: activeUnderlineColor }}
+                />
+              )}
+            </a>
+          ))}
+        </nav>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <a
+            href={isPreview ? '#contato' : registerUrl}
+            onClick={(e) => {
+              if (isPreview) e.preventDefault();
+            }}
+            style={{ backgroundColor: ctaBg, color: ctaText }}
+            className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold rounded-full shadow-sm hover:opacity-92 transition-opacity whitespace-nowrap shrink-0"
+          >
+            <Calendar className="w-4 h-4 shrink-0" />
+            <span>{ctaLabel}</span>
+          </a>
+          <button
+            type="button"
+            onClick={() => setMobileOpen((v) => !v)}
+            aria-label="Abrir menu"
+            className="lg:hidden p-2 rounded-full text-[#182825] hover:bg-[#F2F5F4] shrink-0"
+          >
+            {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+          </button>
+        </div>
+      </div>
+
+      {mobileOpen && (
+        <nav className="lg:hidden px-5 pb-4 pt-2 border-t border-[#E7ECE9] bg-white flex flex-col gap-2.5 text-sm font-medium text-[#243632]">
+          {navItems.map((item) => (
+            <a
+              key={item.href}
+              href={item.href}
+              onClick={() => setMobileOpen(false)}
+              className="py-1.5"
+            >
+              {item.label}
+            </a>
+          ))}
+        </nav>
+      )}
+    </header>
   );
 }
 
 function FaqAccordion({
   items,
-  borderColor = 'border-[#E2E8E5]',
+  accentColor,
+  borderColor = 'border-[#E2E9E5]',
 }: {
   items: ClinicSiteFaqItem[];
+  accentColor: string;
   borderColor?: string;
 }) {
   const [openIdx, setOpenIdx] = useState<number | null>(0);
@@ -306,19 +515,20 @@ function FaqAccordion({
               type="button"
               onClick={() => setOpenIdx(isOpen ? null : idx)}
               aria-expanded={isOpen}
-              className="w-full py-5 flex items-center justify-between gap-4 text-left cursor-pointer group"
+              className="w-full py-4.5 flex items-center justify-between gap-4 text-left cursor-pointer group"
             >
-              <span className="text-base font-semibold text-[#18231F] group-hover:text-[#0F3F42] transition-colors">
+              <span className="text-[15px] font-semibold text-[#152825] group-hover:opacity-80 transition-opacity">
                 {item.question}
               </span>
               <ChevronDown
-                className={`w-4 h-4 text-[#5D6B65] shrink-0 transition-transform duration-200 ${
+                className={`w-4 h-4 shrink-0 transition-transform duration-200 ${
                   isOpen ? 'rotate-180' : ''
                 }`}
+                style={{ color: accentColor }}
               />
             </button>
             {isOpen && (
-              <p className="pb-5 text-[15px] leading-relaxed text-[#4F5D57] max-w-[70ch]">
+              <p className="pb-4.5 text-[15px] leading-relaxed text-[#4E5F5A] max-w-[68ch]">
                 {item.answer}
               </p>
             )}
@@ -329,279 +539,16 @@ function FaqAccordion({
   );
 }
 
-function PublicHeader({
-  clinicName,
-  logoUrl,
-  navItems,
-  ctaLabel,
-  registerUrl,
-  primaryColor,
-  primaryText,
-  onDark = false,
-  fontClass = '',
-  isPreview = false,
-}: {
-  clinicName: string;
-  logoUrl: string | null;
-  navItems: Array<{ href: string; label: string }>;
-  ctaLabel: string;
-  registerUrl: string;
-  primaryColor: string;
-  primaryText: string;
-  onDark?: boolean;
-  fontClass?: string;
-  isPreview?: boolean;
-}) {
-  const [mobileOpen, setMobileOpen] = useState(false);
-
-  return (
-    <header
-      className={`${isPreview ? 'relative' : 'sticky top-0 z-30'} border-b ${
-        onDark
-          ? 'border-white/15 bg-[#0F2F31]/95 backdrop-blur-sm'
-          : 'border-[#E4EAE7] bg-white/95 backdrop-blur-sm'
-      }`}
-    >
-      <div className="max-w-6xl mx-auto px-5 sm:px-8 h-16 flex items-center justify-between gap-8">
-        <ClinicBrandMark name={clinicName} logoUrl={logoUrl} onDark={onDark} fontClass={fontClass} />
-
-        <nav className="hidden md:flex items-center gap-6 text-sm font-medium">
-          {navItems.slice(0, 5).map((item) => (
-            <a
-              key={item.href}
-              href={item.href}
-              className={`whitespace-nowrap shrink-0 transition-colors hover:underline underline-offset-4 ${
-                onDark ? 'text-white/85 hover:text-white' : 'text-[#4F5D57] hover:text-[#18231F]'
-              }`}
-            >
-              {item.label}
-            </a>
-          ))}
-        </nav>
-
-        <div className="flex items-center gap-2 shrink-0">
-          <a
-            href={isPreview ? '#contato' : registerUrl}
-            onClick={(e) => {
-              if (isPreview) e.preventDefault();
-            }}
-            style={onDark ? { backgroundColor: '#FFFFFF', color: '#142624' } : { backgroundColor: primaryColor, color: primaryText }}
-            className="px-4 py-2 text-xs sm:text-sm font-semibold rounded-lg transition-opacity hover:opacity-90 whitespace-nowrap shrink-0"
-          >
-            {ctaLabel}
-          </a>
-          <button
-            type="button"
-            onClick={() => setMobileOpen((v) => !v)}
-            aria-label="Abrir menu"
-            className={`md:hidden p-2 rounded-lg shrink-0 ${
-              onDark ? 'text-white hover:bg-white/10' : 'text-[#18231F] hover:bg-[#F2F5F3]'
-            }`}
-          >
-            {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-          </button>
-        </div>
-      </div>
-
-      {mobileOpen && (
-        <nav
-          className={`md:hidden px-5 pb-4 pt-2 border-t flex flex-col gap-3 text-sm font-medium ${
-            onDark ? 'border-white/15 bg-[#0F2F31]' : 'border-[#E4EAE7] bg-white'
-          }`}
-        >
-          {navItems.map((item) => (
-            <a
-              key={item.href}
-              href={item.href}
-              onClick={() => setMobileOpen(false)}
-              className={onDark ? 'text-white/90 py-1' : 'text-[#2C3A34] py-1'}
-            >
-              {item.label}
-            </a>
-          ))}
-        </nav>
-      )}
-    </header>
-  );
-}
-
-function PublicFooter({
-  data,
-  loginUrl,
-  registerUrl,
-  isPreview,
-  dark = false,
-}: {
-  data: PublicClinicSiteBundle;
-  loginUrl: string;
-  registerUrl: string;
-  isPreview?: boolean;
-  dark?: boolean;
-}) {
-  const { clinic, site } = data;
-  const ig = safeHref(clinic.socialLinks.instagram);
-  const fb = safeHref(clinic.socialLinks.facebook);
-  const li = safeHref(clinic.socialLinks.linkedin);
-  const web = safeHref(clinic.website);
-
-  return (
-    <footer
-      className={`border-t ${
-        dark ? 'bg-[#102021] text-white border-white/10' : 'bg-[#F7F9F8] text-[#18231F] border-[#E4EAE7]'
-      }`}
-    >
-      <div className="max-w-6xl mx-auto px-5 sm:px-8 py-12 grid grid-cols-1 md:grid-cols-3 gap-8">
-        <div className="space-y-3">
-          <p className="text-base font-bold tracking-tight">{clinic.fantasyName}</p>
-          {clinic.slogan && (
-            <p className={`text-sm leading-relaxed ${dark ? 'text-white/75' : 'text-[#55635D]'}`}>
-              {clinic.slogan}
-            </p>
-          )}
-          <p className={`text-xs ${dark ? 'text-white/60' : 'text-[#6A7771]'}`}>
-            {clinic.address}
-          </p>
-        </div>
-
-        <div className="space-y-2 text-sm">
-          <p className="font-semibold mb-3">Contato</p>
-          <p className={dark ? 'text-white/80 tabular-nums' : 'text-[#4F5D57] tabular-nums'}>{clinic.phone}</p>
-          <p className={dark ? 'text-white/80' : 'text-[#4F5D57]'}>{clinic.email}</p>
-          {site.openingHoursText && (
-            <p className={dark ? 'text-white/70' : 'text-[#5F6D67]'}>{site.openingHoursText}</p>
-          )}
-          <div className="flex flex-wrap items-center gap-4 pt-2 text-xs font-medium">
-            {ig && (
-              <a href={ig} target="_blank" rel="noopener noreferrer" className="hover:underline">
-                Instagram
-              </a>
-            )}
-            {fb && (
-              <a href={fb} target="_blank" rel="noopener noreferrer" className="hover:underline">
-                Facebook
-              </a>
-            )}
-            {li && (
-              <a href={li} target="_blank" rel="noopener noreferrer" className="hover:underline">
-                LinkedIn
-              </a>
-            )}
-            {web && (
-              <a href={web} target="_blank" rel="noopener noreferrer" className="hover:underline">
-                Site
-              </a>
-            )}
-          </div>
-        </div>
-
-        <div className="space-y-2 text-sm">
-          <p className="font-semibold mb-3">Acesso do paciente</p>
-          <div className="flex flex-col items-start gap-2">
-            <a
-              href={isPreview ? '#topo' : registerUrl}
-              onClick={(e) => {
-                if (isPreview) e.preventDefault();
-              }}
-              className="hover:underline underline-offset-4"
-            >
-              Criar cadastro de paciente
-            </a>
-            <a
-              href={isPreview ? '#topo' : loginUrl}
-              onClick={(e) => {
-                if (isPreview) e.preventDefault();
-              }}
-              className="hover:underline underline-offset-4"
-            >
-              Entrar no Portal
-            </a>
-          </div>
-        </div>
-      </div>
-
-      <div className={`border-t ${dark ? 'border-white/10' : 'border-[#E4EAE7]'}`}>
-        <div className="max-w-6xl mx-auto px-5 sm:px-8 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-          <span className={dark ? 'text-white/55' : 'text-[#6A7771]'}>
-            © {new Date().getFullYear()} {clinic.fantasyName}
-          </span>
-          <span className={dark ? 'text-white/50' : 'text-[#7A8781]'}>
-            Atendimento integrado pelo GestorClin
-          </span>
-        </div>
-      </div>
-    </footer>
-  );
-}
-
-function buildNavItems(site: PublicClinicSiteBundle['site']): Array<{ href: string; label: string }> {
-  const items: Array<{ href: string; label: string }> = [];
-  if (site.showAbout) items.push({ href: '#sobre', label: 'Sobre' });
-  if (site.showSpecialties) items.push({ href: '#especialidades', label: 'Especialidades' });
-  if (site.showProfessionals) items.push({ href: '#equipe', label: 'Equipe' });
-  if (site.showUnits) items.push({ href: '#unidades', label: 'Unidades' });
-  if (site.showFaq && site.faq.length > 0) items.push({ href: '#faq', label: 'Dúvidas' });
-  return items.slice(0, 5);
-}
-
-function ProfessionalsGrid({
-  professionals,
-  primaryColor,
-  primaryText,
-  rounded = 'rounded-xl',
-}: {
-  professionals: PublicClinicSiteBundle['professionals'];
-  primaryColor: string;
-  primaryText: string;
-  rounded?: string;
-}) {
-  if (professionals.length === 0) {
-    return (
-      <p className="text-sm text-[#5F6D67]">
-        Nossa equipe clínica está sendo atualizada. Entre em contato para conhecer os profissionais disponíveis.
-      </p>
-    );
-  }
-  return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-      {professionals.map((p) => {
-        const avatar = safeImgSrc(p.avatarUrl);
-        return (
-          <div key={p.id} className={`flex items-center gap-4 p-4 border border-[#E4EAE7] bg-white ${rounded}`}>
-            {avatar ? (
-              <img
-                src={avatar}
-                alt={p.fullName}
-                referrerPolicy="no-referrer"
-                className="w-14 h-14 rounded-full object-cover shrink-0 border border-[#E4EAE7]"
-              />
-            ) : (
-              <div
-                className="w-14 h-14 rounded-full flex items-center justify-center text-sm font-bold shrink-0"
-                style={{ backgroundColor: primaryColor, color: primaryText }}
-              >
-                {getInitials(p.fullName)}
-              </div>
-            )}
-            <div className="min-w-0">
-              <h3 className="text-sm font-semibold text-[#18231F] truncate">{p.fullName}</h3>
-              <p className="text-xs text-[#4F5D57] mt-0.5 truncate">{p.specialty}</p>
-              <p className="text-xs text-[#707E78] mt-1 tabular-nums">
-                {p.councilType} {p.councilNumber}/{p.councilUf}
-              </p>
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-function UnitsGrid({
+function UnitsCards({
   units,
   clinic,
+  accentColor,
+  titleColor,
 }: {
   units: PublicClinicSiteBundle['units'];
   clinic: PublicClinicSiteBundle['clinic'];
+  accentColor: string;
+  titleColor: string;
 }) {
   const displayUnits =
     units.length > 0
@@ -619,28 +566,1162 @@ function UnitsGrid({
         ];
 
   return (
-    <div className={`grid grid-cols-1 ${displayUnits.length > 1 ? 'md:grid-cols-2' : 'md:grid-cols-1 max-w-xl'} gap-6`}>
+    <div
+      className={`grid grid-cols-1 ${
+        displayUnits.length > 1 ? 'md:grid-cols-2' : 'md:grid-cols-1 max-w-xl mx-auto'
+      } gap-6`}
+    >
       {displayUnits.map((u) => (
-        <div key={u.id} className="p-6 border border-[#E4EAE7] bg-white rounded-xl space-y-3">
-          <h3 className="text-base font-semibold text-[#18231F]">{u.name}</h3>
-          <div className="space-y-2 text-sm text-[#4F5D57]">
+        <div
+          key={u.id}
+          className="p-6 rounded-2xl border border-[#E4EBE8] bg-white shadow-[0_6px_20px_rgba(0,0,0,0.04)] space-y-3"
+        >
+          <h3 className="font-['Playfair_Display',serif] text-xl font-bold" style={{ color: titleColor }}>
+            {u.name}
+          </h3>
+          <div className="space-y-2.5 text-sm text-[#4A5B56]">
             <p className="flex items-start gap-2.5">
-              <MapPin className="w-4 h-4 text-[#6B7872] mt-0.5 shrink-0" />
+              <MapPin className="w-4 h-4 mt-0.5 shrink-0" style={{ color: accentColor }} />
               <span>{u.address}</span>
             </p>
             <p className="flex items-center gap-2.5 tabular-nums">
-              <Phone className="w-4 h-4 text-[#6B7872] shrink-0" />
+              <Phone className="w-4 h-4 shrink-0" style={{ color: accentColor }} />
               <span>{u.phone}</span>
             </p>
             {u.email && (
               <p className="flex items-center gap-2.5">
-                <Mail className="w-4 h-4 text-[#6B7872] shrink-0" />
+                <Mail className="w-4 h-4 shrink-0" style={{ color: accentColor }} />
                 <span className="truncate">{u.email}</span>
               </p>
             )}
           </div>
         </div>
       ))}
+    </div>
+  );
+}
+
+function EditorialFooter({
+  data,
+  footerBg,
+  accentStripeColor,
+  loginUrl,
+  registerUrl,
+  whatsappUrl,
+  isPreview = false,
+}: {
+  data: PublicClinicSiteBundle;
+  footerBg: string;
+  accentStripeColor?: string;
+  loginUrl: string;
+  registerUrl: string;
+  whatsappUrl: string | null;
+  isPreview?: boolean;
+}) {
+  const { clinic } = data;
+  const ig = safeHref(clinic.socialLinks.instagram);
+  const fb = safeHref(clinic.socialLinks.facebook);
+  const li = safeHref(clinic.socialLinks.linkedin);
+  const web = safeHref(clinic.website);
+  const hasSocial = Boolean(ig || fb || li || web);
+
+  return (
+    <footer
+      id="contato"
+      style={{ backgroundColor: footerBg }}
+      className="relative overflow-hidden text-white"
+    >
+      <div className="max-w-7xl mx-auto px-5 sm:px-8 py-12 sm:py-14 relative z-10">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-8 md:gap-0 items-center md:divide-x md:divide-white/15">
+          {/* Col 1: Brand + Slogan */}
+          <div className="md:col-span-3 md:pr-7 space-y-3">
+            <ClinicBrandLockup
+              name={clinic.fantasyName}
+              logoUrl={clinic.logoUrl}
+              primaryColor="#FFFFFF"
+              onDark
+            />
+            <p className="text-sm text-white/75 leading-relaxed">
+              {clinic.slogan || 'Cuidado que faz bem em todas as fases da vida.'}
+            </p>
+          </div>
+
+          {/* Col 2: Address + Phone + WhatsApp */}
+          <div className="md:col-span-4 md:px-8 space-y-2.5 text-sm text-white/90">
+            <p className="flex items-start gap-3">
+              <MapPin className="w-4 h-4 mt-0.5 text-white/80 shrink-0" />
+              <span>{clinic.address}</span>
+            </p>
+            <p className="flex items-center gap-3 tabular-nums">
+              <Phone className="w-4 h-4 text-white/80 shrink-0" />
+              <span>{clinic.phone}</span>
+            </p>
+            {whatsappUrl && (
+              <a
+                href={isPreview ? '#contato' : whatsappUrl}
+                target={isPreview ? undefined : '_blank'}
+                rel={isPreview ? undefined : 'noopener noreferrer'}
+                onClick={(e) => isPreview && e.preventDefault()}
+                className="flex items-center gap-3 tabular-nums hover:text-white transition-colors"
+              >
+                <MessageCircle className="w-4 h-4 text-white/80 shrink-0" />
+                <span>{data.site.whatsappNumber || clinic.phone}</span>
+              </a>
+            )}
+          </div>
+
+          {/* Col 3: Social + Portal */}
+          <div className="md:col-span-2 md:px-8 space-y-3">
+            <p className="text-sm font-semibold text-white">Siga-nos:</p>
+            {hasSocial ? (
+              <div className="flex items-center gap-3.5 text-white/85">
+                {ig && (
+                  <a
+                    href={ig}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="Instagram"
+                    className="hover:text-white transition-colors"
+                  >
+                    <Instagram className="w-5 h-5" />
+                  </a>
+                )}
+                {fb && (
+                  <a
+                    href={fb}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="Facebook"
+                    className="hover:text-white transition-colors"
+                  >
+                    <Facebook className="w-5 h-5" />
+                  </a>
+                )}
+                {li && (
+                  <a
+                    href={li}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="LinkedIn"
+                    className="hover:text-white transition-colors"
+                  >
+                    <Linkedin className="w-5 h-5" />
+                  </a>
+                )}
+                {web && (
+                  <a
+                    href={web}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="Site"
+                    className="hover:text-white transition-colors"
+                  >
+                    <Globe className="w-5 h-5" />
+                  </a>
+                )}
+              </div>
+            ) : (
+              <div className="flex flex-col items-start gap-1.5 text-xs text-white/80">
+                <a
+                  href={isPreview ? '#topo' : registerUrl}
+                  onClick={(e) => isPreview && e.preventDefault()}
+                  className="hover:underline"
+                >
+                  Cadastro do paciente
+                </a>
+                <a
+                  href={isPreview ? '#topo' : loginUrl}
+                  onClick={(e) => isPreview && e.preventDefault()}
+                  className="hover:underline"
+                >
+                  Portal do paciente
+                </a>
+              </div>
+            )}
+          </div>
+
+          {/* Col 4: Copyright + Portal link */}
+          <div className="md:col-span-3 md:pl-8 space-y-2 text-xs text-white/75">
+            <p>© {new Date().getFullYear()} {clinic.fantasyName}.</p>
+            <p>Todos os direitos reservados.</p>
+            <div className="pt-1 flex flex-wrap items-center gap-3 text-white/85">
+              <a
+                href={isPreview ? '#topo' : loginUrl}
+                onClick={(e) => isPreview && e.preventDefault()}
+                className="underline underline-offset-2 hover:text-white"
+              >
+                Portal do paciente
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Diagonal warm accent ribbon at bottom (VidaPlena signature) */}
+      {accentStripeColor && (
+        <div aria-hidden="true" className="relative h-5 w-full overflow-hidden">
+          <svg
+            viewBox="0 0 1440 36"
+            preserveAspectRatio="none"
+            className="absolute inset-0 w-full h-full"
+          >
+            <path d="M0 36 L1440 4 L1440 16 L0 36 Z" fill={accentStripeColor} />
+          </svg>
+        </div>
+      )}
+    </footer>
+  );
+}
+
+// =========================================================================
+// MASTER LAYOUT A — PADRÃO VITTA (MODERNA & ACOLHEDOR)
+// =========================================================================
+function EditorialEmeraldLayout({
+  data,
+  isPreview,
+  primaryHex,
+  softBgHex,
+  footerHex,
+  heroPhoto,
+  registerUrl,
+  loginUrl,
+  whatsappUrl,
+  floatingWhatsapp,
+}: {
+  data: PublicClinicSiteBundle;
+  isPreview: boolean;
+  primaryHex: string;
+  softBgHex: string;
+  footerHex: string;
+  heroPhoto: string;
+  registerUrl: string;
+  loginUrl: string;
+  whatsappUrl: string | null;
+  floatingWhatsapp: React.ReactNode;
+}) {
+  const { clinic, site, specialties, professionals, units, services } = data;
+  const primaryText = getReadableTextOnColor(primaryHex);
+  const navItems = buildNavItems(site);
+  const ctaLabel = site.ctaLabel || 'Agendar consulta';
+
+  const displaySpecialties =
+    specialties.length > 0
+      ? specialties
+      : [
+          { id: 'sp-1', name: 'Clínica Integrada', councilType: 'Cuidado integral e acompanhamento da sua saúde.' },
+          { id: 'sp-2', name: 'Saúde Preventiva', councilType: 'Avaliações completas para prevenir e cuidar melhor.' },
+          { id: 'sp-3', name: 'Reabilitação & Bem-estar', councilType: 'Movimento, autonomia e cuidado em todas as fases.' },
+        ];
+
+  return (
+    <div id="topo" className="min-h-screen bg-white text-[#1A2E2A] flex flex-col font-['DM_Sans',sans-serif]">
+      <EditorialHeader
+        clinicName={clinic.fantasyName}
+        logoUrl={clinic.logoUrl}
+        navItems={navItems}
+        ctaLabel={ctaLabel}
+        registerUrl={registerUrl}
+        brandColor={primaryHex}
+        ctaBg={primaryHex}
+        ctaText={primaryText}
+        activeUnderlineColor={primaryHex}
+        isPreview={isPreview}
+      />
+
+      <main className="flex-1">
+        {/* 1. Full-bleed Hero with dark emerald left scrim and smiling professional on right */}
+        <section className="relative overflow-hidden" style={{ backgroundColor: footerHex }}>
+          <ResilientPhoto
+            src={heroPhoto}
+            alt={clinic.fantasyName}
+            className="absolute inset-0 w-full h-full object-cover object-[74%_22%]"
+            fallbackBg={primaryHex}
+            fallbackLabel={clinic.fantasyName}
+          />
+          <div
+            aria-hidden="true"
+            className="absolute inset-0"
+            style={{
+              background: `linear-gradient(90deg, ${rgba(footerHex, 0.96)} 0%, ${rgba(primaryHex, 0.90)} 36%, ${rgba(primaryHex, 0.48)} 62%, ${rgba(footerHex, 0.08)} 100%)`,
+            }}
+          />
+          <div className="relative max-w-7xl mx-auto px-5 sm:px-8 py-20 sm:py-28 lg:py-32">
+            <div className="max-w-xl space-y-6">
+              <div className="flex items-center gap-4 text-[11px] sm:text-xs font-semibold tracking-[0.18em] uppercase text-white/90">
+                <span className="whitespace-nowrap">Saúde · Cuidado · Bem-estar</span>
+                <span className="hidden sm:block h-px flex-1 max-w-[110px] bg-white/45" aria-hidden="true" />
+              </div>
+
+              <h1
+                className="font-['Playfair_Display',serif] font-bold text-white leading-[1.06] tracking-tight"
+                style={{ fontSize: 'clamp(2.5rem, 4.6vw, 4rem)', textWrap: 'balance' }}
+              >
+                {site.heroTitle}
+              </h1>
+
+              <p className="text-base sm:text-lg text-white/90 leading-relaxed max-w-[46ch]">
+                {site.heroSubtitle}
+              </p>
+
+              <div className="pt-2">
+                <a
+                  href={isPreview ? '#sobre' : site.showAbout ? '#sobre' : registerUrl}
+                  onClick={(e) => {
+                    if (isPreview && !site.showAbout) e.preventDefault();
+                  }}
+                  className="inline-flex items-center gap-2.5 px-7 py-3.5 rounded-full bg-white text-sm font-bold shadow-md hover:bg-[#F3F8F6] transition-colors"
+                  style={{ color: footerHex }}
+                >
+                  <span>{site.showAbout ? 'Conheça nossa clínica' : ctaLabel}</span>
+                  <ArrowRight className="w-4 h-4" />
+                </a>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 2. 3-Column Trust Strip on soft sage-mint band */}
+        <section style={{ backgroundColor: softBgHex }} className="border-b border-[#DCE7E1]">
+          <div className="max-w-7xl mx-auto px-5 sm:px-8 py-6">
+            <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[#C9D9D1]">
+              {[
+                { icon: Users, title: 'Atendimento humanizado', desc: 'Cuidado individualizado' },
+                { icon: ShieldCheck, title: 'Equipe especializada', desc: 'Profissionais qualificados' },
+                { icon: Building2, title: 'Estrutura moderna', desc: 'Conforto e tecnologia' },
+              ].map((item) => {
+                const Icon = item.icon;
+                return (
+                  <div
+                    key={item.title}
+                    className="flex items-center justify-center gap-4 py-4 md:py-2 px-4"
+                  >
+                    <Icon className="w-9 h-9 shrink-0" strokeWidth={1.5} style={{ color: primaryHex }} />
+                    <div>
+                      <p className="text-[15px] font-bold text-[#152825] leading-tight">{item.title}</p>
+                      <p className="text-xs text-[#4F635D] mt-0.5">{item.desc}</p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
+        {/* 3. Nossas Especialidades — 3-col photo cards */}
+        {site.showSpecialties && (
+          <section id="especialidades" className="bg-white py-16 sm:py-20">
+            <div className="max-w-7xl mx-auto px-5 sm:px-8 space-y-10">
+              <div className="text-center max-w-2xl mx-auto space-y-2">
+                <p
+                  className="text-xs font-bold tracking-[0.2em] uppercase"
+                  style={{ color: primaryHex }}
+                >
+                  Nossas Especialidades
+                </p>
+                <h2
+                  className="font-['Playfair_Display',serif] font-bold tracking-tight"
+                  style={{ fontSize: 'clamp(1.9rem, 3vw, 2.75rem)', color: footerHex, textWrap: 'balance' }}
+                >
+                  Saúde em boas mãos.
+                </h2>
+                <p className="text-sm sm:text-base text-[#4C5F5A]">
+                  Excelência e cuidado para todas as fases da sua vida.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-7">
+                {displaySpecialties.map((s, idx) => {
+                  const relatedServices = services
+                    .filter((sv) => sv.specialtyName === s.name)
+                    .slice(0, 2)
+                    .map((sv) => sv.name);
+                  const description =
+                    relatedServices.length > 0
+                      ? relatedServices.join(' · ')
+                      : s.councilType || 'Atendimento especializado e acompanhamento contínuo.';
+                  const photo = SPECIALTY_PHOTOS[idx % SPECIALTY_PHOTOS.length];
+
+                  return (
+                    <article
+                      key={s.id}
+                      className="rounded-xl overflow-hidden bg-white border border-[#E2EAE6] shadow-[0_8px_24px_rgba(11,67,59,0.06)] flex flex-col group"
+                    >
+                      <div className="aspect-[16/10] w-full overflow-hidden bg-[#EEF3F0]">
+                        <ResilientPhoto
+                          src={photo}
+                          alt={s.name}
+                          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                          fallbackBg={primaryHex}
+                          fallbackLabel={s.name}
+                        />
+                      </div>
+                      <div className="p-6 flex-1 flex flex-col justify-between gap-4">
+                        <div className="space-y-1.5">
+                          <h3 className="text-lg font-bold text-[#142723]">{s.name}</h3>
+                          <p className="text-sm text-[#4F615C] leading-relaxed">{description}</p>
+                        </div>
+                        <a
+                          href={isPreview ? '#contato' : registerUrl}
+                          onClick={(e) => isPreview && e.preventDefault()}
+                          className="inline-flex items-center gap-1.5 text-sm font-bold hover:opacity-75 transition-opacity w-fit"
+                          style={{ color: primaryHex }}
+                        >
+                          <span>Saiba mais</span>
+                          <ArrowRight className="w-4 h-4" />
+                        </a>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* 4. Sobre Nós — Asymmetric split on soft sage-mint band */}
+        {site.showAbout && (
+          <section id="sobre" style={{ backgroundColor: softBgHex }} className="overflow-hidden">
+            <div className="max-w-[1440px] mx-auto grid grid-cols-1 lg:grid-cols-12 items-stretch">
+              <div className="lg:col-span-6">
+                <ResilientPhoto
+                  src={siteReceptionWood}
+                  alt={`Recepção da ${clinic.fantasyName}`}
+                  className="w-full h-72 sm:h-96 lg:h-full lg:min-h-[450px] object-cover lg:rounded-r-[28px]"
+                  fallbackBg={primaryHex}
+                  fallbackLabel={clinic.fantasyName}
+                />
+              </div>
+              <div className="lg:col-span-6 flex items-center px-6 sm:px-12 lg:px-16 py-14 sm:py-20">
+                <div className="max-w-lg space-y-5">
+                  <p
+                    className="text-xs font-bold tracking-[0.2em] uppercase"
+                    style={{ color: primaryHex }}
+                  >
+                    Sobre Nós
+                  </p>
+                  <h2
+                    className="font-['Playfair_Display',serif] font-bold leading-[1.12] tracking-tight"
+                    style={{ fontSize: 'clamp(1.9rem, 3vw, 2.75rem)', color: footerHex, textWrap: 'balance' }}
+                  >
+                    {site.aboutTitle}
+                  </h2>
+                  <p className="text-[15px] sm:text-base leading-relaxed text-[#384B46] whitespace-pre-line">
+                    {site.aboutText}
+                  </p>
+                  <div className="pt-2">
+                    <a
+                      href={isPreview ? '#contato' : registerUrl}
+                      onClick={(e) => isPreview && e.preventDefault()}
+                      style={{ backgroundColor: primaryHex, color: primaryText }}
+                      className="inline-flex items-center gap-2.5 px-7 py-3 rounded-full text-sm font-semibold shadow-sm hover:opacity-92 transition-opacity"
+                    >
+                      <span>{ctaLabel}</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </a>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* 5. Nossa Equipe — 3-col horizontal portrait cards */}
+        {site.showProfessionals && (
+          <section id="equipe" className="bg-white py-16 sm:py-20">
+            <div className="max-w-7xl mx-auto px-5 sm:px-8 space-y-10">
+              <div className="text-center max-w-2xl mx-auto space-y-2">
+                <p
+                  className="text-xs font-bold tracking-[0.2em] uppercase"
+                  style={{ color: primaryHex }}
+                >
+                  Nossa Equipe
+                </p>
+                <h2
+                  className="font-['Playfair_Display',serif] font-bold tracking-tight"
+                  style={{ fontSize: 'clamp(1.9rem, 3vw, 2.75rem)', color: footerHex, textWrap: 'balance' }}
+                >
+                  Conheça quem cuida de você.
+                </h2>
+              </div>
+
+              {professionals.length === 0 ? (
+                <p className="text-center text-sm text-[#566862]">
+                  Nossa equipe clínica está sendo atualizada. Entre em contato para conhecer os profissionais disponíveis.
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                  {professionals.map((p) => {
+                    const avatar = safeImgSrc(p.avatarUrl);
+                    return (
+                      <div
+                        key={p.id}
+                        className="rounded-xl overflow-hidden bg-[#F2F5F3] border border-[#E4ECE8] flex items-stretch min-h-[126px]"
+                      >
+                        <div className="w-[36%] shrink-0 bg-[#E1EAE5] overflow-hidden flex items-center justify-center">
+                          {avatar ? (
+                            <img
+                              src={avatar}
+                              alt={p.fullName}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover object-top"
+                            />
+                          ) : (
+                            <div
+                              className="w-full h-full flex items-center justify-center text-lg font-bold"
+                              style={{ backgroundColor: rgba(primaryHex, 0.14), color: primaryHex }}
+                            >
+                              {getInitials(p.fullName)}
+                            </div>
+                          )}
+                        </div>
+                        <div
+                          aria-hidden="true"
+                          className="w-px my-5 shrink-0"
+                          style={{ backgroundColor: rgba(primaryHex, 0.4) }}
+                        />
+                        <div className="flex-1 flex flex-col justify-center px-4 py-3 min-w-0">
+                          <h3 className="text-[15px] font-bold text-[#142723] truncate">{p.fullName}</h3>
+                          <p className="text-xs text-[#435651] mt-0.5 truncate">{p.specialty}</p>
+                          <p className="text-xs text-[#6B7E78] mt-1 tabular-nums">
+                            {p.councilType} {p.councilNumber}/{p.councilUf}
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+
+        {/* 6. Mid-CTA Banner with hands holding heart */}
+        <section className="relative overflow-hidden" style={{ backgroundColor: footerHex }}>
+          <ResilientPhoto
+            src={siteCtaHandsHeart}
+            alt="Cuidado em saúde"
+            className="absolute inset-0 w-full h-full object-cover object-right"
+            fallbackBg={footerHex}
+            fallbackLabel={clinic.fantasyName}
+          />
+          <div
+            aria-hidden="true"
+            className="absolute inset-0"
+            style={{
+              background: `linear-gradient(90deg, ${rgba(footerHex, 0.94)} 0%, ${rgba(primaryHex, 0.85)} 45%, ${rgba(primaryHex, 0.42)} 75%, ${rgba(footerHex, 0.72)} 100%)`,
+            }}
+          />
+          <div className="relative max-w-7xl mx-auto px-5 sm:px-8 py-12 sm:py-14 flex flex-col md:flex-row items-center justify-between gap-6">
+            <div className="flex items-center gap-5 text-center md:text-left">
+              <div className="hidden sm:flex shrink-0 opacity-85">
+                <HeartBrandEmblem color="#FFFFFF" size="lg" />
+              </div>
+              <div className="space-y-1">
+                <h2
+                  className="font-['Playfair_Display',serif] font-bold text-white leading-tight"
+                  style={{ fontSize: 'clamp(1.6rem, 2.8vw, 2.25rem)' }}
+                >
+                  Seu cuidado começa aqui.
+                </h2>
+                <p className="text-sm sm:text-[15px] text-white/90">
+                  Agende sua consulta e dê o próximo passo para uma vida mais saudável.
+                </p>
+              </div>
+            </div>
+
+            <a
+              href={isPreview ? '#contato' : registerUrl}
+              onClick={(e) => isPreview && e.preventDefault()}
+              className="inline-flex items-center gap-2.5 px-7 py-3.5 rounded-full bg-white text-sm font-bold shadow-md hover:bg-[#F3F8F6] transition-colors whitespace-nowrap shrink-0"
+              style={{ color: footerHex }}
+            >
+              <Calendar className="w-4 h-4 shrink-0" />
+              <span>Agendar atendimento</span>
+              <ArrowRight className="w-4 h-4 shrink-0" />
+            </a>
+          </div>
+        </section>
+
+        {/* Optional Units (when enabled) */}
+        {site.showUnits && (
+          <section id="unidades" style={{ backgroundColor: softBgHex }} className="py-14 sm:py-16">
+            <div className="max-w-7xl mx-auto px-5 sm:px-8 space-y-8">
+              <div className="text-center space-y-1.5">
+                <p className="text-xs font-bold tracking-[0.2em] uppercase" style={{ color: primaryHex }}>
+                  Unidades
+                </p>
+                <h2
+                  className="font-['Playfair_Display',serif] text-2xl sm:text-3xl font-bold"
+                  style={{ color: footerHex }}
+                >
+                  Onde nos encontrar
+                </h2>
+              </div>
+              <UnitsCards units={units} clinic={clinic} accentColor={primaryHex} titleColor={footerHex} />
+            </div>
+          </section>
+        )}
+
+        {/* Optional FAQ (when enabled and populated) */}
+        {site.showFaq && site.faq.length > 0 && (
+          <section id="faq" className="bg-white py-14 sm:py-16">
+            <div className="max-w-3xl mx-auto px-5 sm:px-8 space-y-6">
+              <div className="text-center space-y-1.5">
+                <p className="text-xs font-bold tracking-[0.2em] uppercase" style={{ color: primaryHex }}>
+                  Dúvidas Frequentes
+                </p>
+                <h2
+                  className="font-['Playfair_Display',serif] text-2xl sm:text-3xl font-bold"
+                  style={{ color: footerHex }}
+                >
+                  Perguntas frequentes
+                </h2>
+              </div>
+              <FaqAccordion items={site.faq} accentColor={primaryHex} />
+            </div>
+          </section>
+        )}
+      </main>
+
+      <EditorialFooter
+        data={data}
+        footerBg={footerHex}
+        loginUrl={loginUrl}
+        registerUrl={registerUrl}
+        whatsappUrl={whatsappUrl}
+        isPreview={isPreview}
+      />
+      {floatingWhatsapp}
+    </div>
+  );
+}
+
+// =========================================================================
+// MASTER LAYOUT B — PADRÃO VIDAPLENA (ESPECIALIDADES & CONSULTÓRIO)
+// =========================================================================
+function EditorialNavyGoldLayout({
+  data,
+  isPreview,
+  navyHex,
+  footerHex,
+  goldHex,
+  heroPhoto,
+  registerUrl,
+  loginUrl,
+  whatsappUrl,
+  floatingWhatsapp,
+}: {
+  data: PublicClinicSiteBundle;
+  isPreview: boolean;
+  navyHex: string;
+  footerHex: string;
+  goldHex: string;
+  heroPhoto: string;
+  registerUrl: string;
+  loginUrl: string;
+  whatsappUrl: string | null;
+  floatingWhatsapp: React.ReactNode;
+}) {
+  const { clinic, site, specialties, professionals, units, services } = data;
+  const goldText = getReadableTextOnColor(goldHex);
+  const navyText = getReadableTextOnColor(navyHex);
+  const navItems = buildNavItems(site);
+  const ctaLabel = site.ctaLabel || 'Agendar consulta';
+
+  const displaySpecialties =
+    specialties.length > 0
+      ? specialties
+      : [
+          { id: 'sp-1', name: 'Clínica Médica', councilType: 'Consulta' },
+          { id: 'sp-2', name: 'Odontologia', councilType: 'Prevenção' },
+          { id: 'sp-3', name: 'Fisioterapia', councilType: 'Reabilitação' },
+          { id: 'sp-4', name: 'Cardiologia', councilType: 'Acompanhamento' },
+          { id: 'sp-5', name: 'Pediatria', councilType: 'Cuidado infantil' },
+        ];
+
+  const hasFaq = site.showFaq && site.faq.length > 0;
+  const primaryUnit = units[0] ?? {
+    id: 'main',
+    name: 'Unidade Principal',
+    address: clinic.address,
+    phone: clinic.phone,
+    email: clinic.email,
+  };
+
+  return (
+    <div id="topo" className="min-h-screen bg-white text-[#14273C] flex flex-col font-['DM_Sans',sans-serif]">
+      <EditorialHeader
+        clinicName={clinic.fantasyName}
+        logoUrl={clinic.logoUrl}
+        navItems={navItems}
+        ctaLabel={ctaLabel}
+        registerUrl={registerUrl}
+        brandColor={navyHex}
+        ctaBg={goldHex}
+        ctaText={goldText}
+        activeUnderlineColor={goldHex}
+        isPreview={isPreview}
+      />
+
+      <main className="flex-1">
+        {/* 1. Light Full-Bleed Hero with warm family photo on right */}
+        <section className="relative overflow-hidden bg-[#F9F9F6]">
+          <ResilientPhoto
+            src={heroPhoto}
+            alt={clinic.fantasyName}
+            className="absolute inset-0 w-full h-full object-cover object-[78%_20%]"
+            fallbackBg="#EEF2F6"
+            fallbackLabel={clinic.fantasyName}
+          />
+          <div
+            aria-hidden="true"
+            className="absolute inset-0"
+            style={{
+              background:
+                'linear-gradient(90deg, #FFFFFF 0%, #FFFFFF 36%, rgba(255,255,255,0.92) 48%, rgba(255,255,255,0.35) 66%, rgba(255,255,255,0.02) 100%)',
+            }}
+          />
+          <div className="relative max-w-7xl mx-auto px-5 sm:px-8 pt-16 sm:pt-24 pb-24 sm:pb-32">
+            <div className="max-w-xl space-y-5">
+              <p
+                className="text-xs font-bold tracking-[0.2em] uppercase"
+                style={{ color: navyHex }}
+              >
+                Saúde · Qualidade · Vida
+              </p>
+
+              <div className="space-y-2">
+                <h1
+                  className="font-['Playfair_Display',serif] font-bold leading-[1.05] tracking-tight"
+                  style={{ fontSize: 'clamp(2.5rem, 4.7vw, 4.1rem)', color: navyHex, textWrap: 'balance' }}
+                >
+                  {site.heroTitle}
+                </h1>
+                <svg
+                  viewBox="0 0 280 14"
+                  fill="none"
+                  aria-hidden="true"
+                  className="w-56 sm:w-64 h-3.5"
+                >
+                  <path
+                    d="M3 10 Q 130 0 277 7"
+                    stroke={goldHex}
+                    strokeWidth="3.2"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              </div>
+
+              <p className="text-base sm:text-lg text-[#364759] leading-relaxed max-w-[44ch]">
+                {site.heroSubtitle}
+              </p>
+
+              <div className="pt-2">
+                <a
+                  href={isPreview ? '#contato' : registerUrl}
+                  onClick={(e) => isPreview && e.preventDefault()}
+                  style={{ backgroundColor: navyHex, color: navyText }}
+                  className="inline-flex items-center gap-2.5 px-7 py-3.5 rounded-full text-sm font-semibold shadow-md hover:opacity-92 transition-opacity"
+                >
+                  <Calendar className="w-4 h-4 shrink-0" />
+                  <span>{ctaLabel}</span>
+                  <ArrowRight className="w-4 h-4 shrink-0" />
+                </a>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 2. Floating Overlapping 4-Column Trust Bar */}
+        <section className="max-w-7xl mx-auto px-5 sm:px-8 -mt-12 relative z-10">
+          <div className="bg-white rounded-2xl shadow-[0_14px_40px_rgba(7,42,78,0.10)] border border-[#E7EDF3] px-4 sm:px-8 py-5">
+            <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-[#E3E8EE]">
+              {[
+                { icon: Heart, line1: 'Atendimento', line2: 'Humanizado' },
+                { icon: ShieldCheck, line1: 'Profissionais', line2: 'Especializados' },
+                { icon: Clock, line1: 'Agilidade', line2: 'no Atendimento' },
+                { icon: Monitor, line1: 'Estrutura', line2: 'Moderna' },
+              ].map((item) => {
+                const Icon = item.icon;
+                return (
+                  <div
+                    key={item.line1}
+                    className="flex items-center justify-center gap-3.5 py-3 lg:py-1 px-3"
+                  >
+                    <Icon className="w-8 h-8 shrink-0" strokeWidth={1.7} style={{ color: goldHex }} />
+                    <div className="text-sm font-bold leading-snug" style={{ color: navyHex }}>
+                      <p>{item.line1}</p>
+                      <p>{item.line2}</p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
+        {/* 3. Sobre Nós — Asymmetric split with warm gold accent wave */}
+        {site.showAbout && (
+          <section id="sobre" className="bg-white pt-16 sm:pt-20 pb-12 overflow-hidden relative">
+            <svg
+              viewBox="0 0 280 280"
+              fill="none"
+              aria-hidden="true"
+              className="hidden lg:block absolute right-0 bottom-0 w-72 h-72 opacity-15 pointer-events-none"
+            >
+              <path
+                d="M140 260C140 260 20 185 20 96C20 56 50 24 88 24C112 24 130 36 140 54C150 36 168 24 192 24C230 24 260 56 260 96C260 185 140 260 140 260Z"
+                fill={goldHex}
+              />
+            </svg>
+            <div className="max-w-[1440px] mx-auto grid grid-cols-1 lg:grid-cols-12 items-stretch gap-8 lg:gap-0 relative z-10">
+              <div className="lg:col-span-6">
+                <ResilientPhoto
+                  src={siteReceptionWood}
+                  alt={`Recepção da ${clinic.fantasyName}`}
+                  className="w-full h-72 sm:h-96 lg:h-full lg:min-h-[430px] object-cover lg:rounded-r-[28px]"
+                  fallbackBg={navyHex}
+                  fallbackLabel={clinic.fantasyName}
+                />
+              </div>
+              <div className="lg:col-span-6 flex items-center px-6 sm:px-12 lg:px-16 py-6 sm:py-12">
+                <div className="max-w-lg space-y-5">
+                  <p
+                    className="text-xs font-bold tracking-[0.2em] uppercase"
+                    style={{ color: goldHex }}
+                  >
+                    Sobre Nós
+                  </p>
+                  <h2
+                    className="font-['Playfair_Display',serif] font-bold leading-[1.12] tracking-tight"
+                    style={{ fontSize: 'clamp(1.9rem, 3vw, 2.75rem)', color: navyHex, textWrap: 'balance' }}
+                  >
+                    {site.aboutTitle}
+                  </h2>
+                  <p className="text-[15px] sm:text-base leading-relaxed text-[#3E5063] whitespace-pre-line">
+                    {site.aboutText}
+                  </p>
+                  <div className="pt-2">
+                    <a
+                      href={isPreview ? '#contato' : registerUrl}
+                      onClick={(e) => isPreview && e.preventDefault()}
+                      style={{ backgroundColor: goldHex, color: goldText }}
+                      className="inline-flex items-center gap-2.5 px-7 py-3 rounded-full text-sm font-semibold shadow-sm hover:opacity-92 transition-opacity"
+                    >
+                      <span>Conheça nossa clínica</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </a>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* 4. Nossas Especialidades — 5-column compact photo cards */}
+        {site.showSpecialties && (
+          <section id="especialidades" className="bg-white py-14 sm:py-20">
+            <div className="max-w-7xl mx-auto px-5 sm:px-8 space-y-9">
+              <div className="text-center max-w-2xl mx-auto space-y-2">
+                <p
+                  className="text-xs font-bold tracking-[0.2em] uppercase"
+                  style={{ color: goldHex }}
+                >
+                  Nossas Especialidades
+                </p>
+                <h2
+                  className="font-['Playfair_Display',serif] font-bold tracking-tight"
+                  style={{ fontSize: 'clamp(1.85rem, 3vw, 2.6rem)', color: navyHex, textWrap: 'balance' }}
+                >
+                  Tudo o que você precisa em um só lugar.
+                </h2>
+              </div>
+
+              <div
+                className={`grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 ${
+                  displaySpecialties.length >= 5
+                    ? 'lg:grid-cols-5'
+                    : displaySpecialties.length === 4
+                      ? 'lg:grid-cols-4'
+                      : 'lg:grid-cols-3'
+                } gap-5`}
+              >
+                {displaySpecialties.map((s, idx) => {
+                  const Icon = getSpecialtyIcon(s.name);
+                  const photo = SPECIALTY_PHOTOS[idx % SPECIALTY_PHOTOS.length];
+                  const relatedCount = services.filter((sv) => sv.specialtyName === s.name).length;
+
+                  return (
+                    <article
+                      key={s.id}
+                      className="rounded-2xl overflow-hidden bg-white border border-[#E6ECF2] shadow-[0_6px_20px_rgba(7,42,78,0.06)] flex flex-col group"
+                    >
+                      <div className="aspect-[4/3] w-full overflow-hidden bg-[#EEF2F6]">
+                        <ResilientPhoto
+                          src={photo}
+                          alt={s.name}
+                          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
+                          fallbackBg={navyHex}
+                          fallbackLabel={s.name}
+                        />
+                      </div>
+                      <div className="p-4 flex-1 flex flex-col justify-between gap-3">
+                        <div className="flex items-start gap-2.5">
+                          <Icon
+                            className="w-5 h-5 mt-0.5 shrink-0"
+                            strokeWidth={1.8}
+                            style={{ color: idx % 2 === 0 ? navyHex : goldHex }}
+                          />
+                          <div className="min-w-0">
+                            <h3 className="text-[15px] font-bold leading-snug" style={{ color: navyHex }}>
+                              {s.name}
+                            </h3>
+                            {relatedCount > 0 && (
+                              <p className="text-[11px] text-[#66788A] mt-0.5 tabular-nums">
+                                {relatedCount} serviço(s)
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                        <a
+                          href={isPreview ? '#contato' : registerUrl}
+                          onClick={(e) => isPreview && e.preventDefault()}
+                          className="inline-flex items-center gap-1 text-xs font-bold hover:opacity-75 transition-opacity w-fit"
+                          style={{ color: goldHex }}
+                        >
+                          <span>Saiba mais</span>
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </a>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* 5. Nossa Equipe — Dark rounded-3xl navy container */}
+        {site.showProfessionals && (
+          <section id="equipe" className="px-5 sm:px-8 py-4 sm:py-6">
+            <div
+              className="max-w-7xl mx-auto rounded-[28px] p-7 sm:p-10 lg:p-12 shadow-[0_18px_48px_rgba(5,31,58,0.18)]"
+              style={{ backgroundColor: navyHex }}
+            >
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+                <div className="lg:col-span-4 space-y-4 text-white">
+                  <p
+                    className="text-xs font-bold tracking-[0.2em] uppercase"
+                    style={{ color: goldHex }}
+                  >
+                    Nossa Equipe
+                  </p>
+                  <h2
+                    className="font-['Playfair_Display',serif] font-bold leading-[1.12]"
+                    style={{ fontSize: 'clamp(1.8rem, 2.8vw, 2.45rem)', textWrap: 'balance' }}
+                  >
+                    Profissionais que fazem a diferença.
+                  </h2>
+                  <p className="text-sm sm:text-[15px] text-white/80 leading-relaxed max-w-[34ch]">
+                    Uma equipe comprometida com a sua saúde, com experiência e muito cuidado.
+                  </p>
+                  <div className="pt-2">
+                    <a
+                      href={isPreview ? '#contato' : registerUrl}
+                      onClick={(e) => isPreview && e.preventDefault()}
+                      className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full text-sm font-semibold border transition-colors hover:bg-white/10"
+                      style={{ borderColor: goldHex, color: '#FFFFFF' }}
+                    >
+                      <span>Agendar com a equipe</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </a>
+                  </div>
+                </div>
+
+                <div className="lg:col-span-8">
+                  {professionals.length === 0 ? (
+                    <div className="rounded-2xl bg-white/10 p-6 text-sm text-white/85">
+                      Nossa equipe clínica está sendo atualizada. Entre em contato para consultar disponibilidade.
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-5">
+                      {professionals.slice(0, 6).map((p) => {
+                        const avatar = safeImgSrc(p.avatarUrl);
+                        return (
+                          <div
+                            key={p.id}
+                            className="bg-white rounded-2xl overflow-hidden shadow-md flex flex-col"
+                          >
+                            <div className="aspect-[4/3] w-full bg-[#EAF0F5] overflow-hidden flex items-center justify-center">
+                              {avatar ? (
+                                <img
+                                  src={avatar}
+                                  alt={p.fullName}
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-cover object-top"
+                                />
+                              ) : (
+                                <div
+                                  className="w-full h-full flex items-center justify-center text-2xl font-bold"
+                                  style={{ backgroundColor: rgba(navyHex, 0.1), color: navyHex }}
+                                >
+                                  {getInitials(p.fullName)}
+                                </div>
+                              )}
+                            </div>
+                            <div className="p-4">
+                              <h3 className="text-[15px] font-bold truncate" style={{ color: navyHex }}>
+                                {p.fullName}
+                              </h3>
+                              <p className="text-xs text-[#435668] mt-0.5 truncate">{p.specialty}</p>
+                              <p className="text-xs text-[#6B7E90] mt-1 tabular-nums">
+                                {p.councilType} {p.councilNumber}/{p.councilUf}
+                              </p>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* 6. Dual Bottom Row — Real FAQ or Unit info + Navy CTA Card */}
+        <section id={hasFaq ? 'faq' : 'unidades'} className="max-w-7xl mx-auto px-5 sm:px-8 py-14 sm:py-20">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
+            <div className="lg:col-span-6 flex flex-col justify-center space-y-5">
+              {hasFaq ? (
+                <>
+                  <div className="space-y-1.5">
+                    <p
+                      className="text-xs font-bold tracking-[0.2em] uppercase"
+                      style={{ color: goldHex }}
+                    >
+                      Dúvidas Frequentes
+                    </p>
+                    <h2
+                      className="font-['Playfair_Display',serif] font-bold leading-tight"
+                      style={{ fontSize: 'clamp(1.7rem, 2.6vw, 2.2rem)', color: navyHex }}
+                    >
+                      Informações para sua consulta.
+                    </h2>
+                  </div>
+                  <FaqAccordion
+                    items={site.faq}
+                    accentColor={goldHex}
+                    borderColor="border-[#E4EAF0]"
+                  />
+                </>
+              ) : (
+                <>
+                  <div className="space-y-1.5">
+                    <p
+                      className="text-xs font-bold tracking-[0.2em] uppercase"
+                      style={{ color: goldHex }}
+                    >
+                      Atendimento
+                    </p>
+                    <h2
+                      className="font-['Playfair_Display',serif] font-bold leading-tight"
+                      style={{ fontSize: 'clamp(1.7rem, 2.6vw, 2.2rem)', color: navyHex }}
+                    >
+                      Estrutura preparada para receber você.
+                    </h2>
+                  </div>
+                  <div className="space-y-3 text-sm sm:text-[15px] text-[#3F5265] pt-1">
+                    <p className="flex items-start gap-3">
+                      <MapPin className="w-5 h-5 mt-0.5 shrink-0" style={{ color: goldHex }} />
+                      <span>{primaryUnit.address}</span>
+                    </p>
+                    <p className="flex items-center gap-3 tabular-nums">
+                      <Phone className="w-5 h-5 shrink-0" style={{ color: goldHex }} />
+                      <span>{primaryUnit.phone}</span>
+                    </p>
+                    <p className="flex items-center gap-3">
+                      <Clock className="w-5 h-5 shrink-0" style={{ color: goldHex }} />
+                      <span>{site.openingHoursText || 'Segunda a sexta, com hora marcada'}</span>
+                    </p>
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div className="lg:col-span-6">
+              <div
+                className="relative overflow-hidden h-full rounded-[24px] p-8 sm:p-10 text-white flex flex-col justify-center gap-6 shadow-[0_14px_36px_rgba(5,31,58,0.16)]"
+                style={{ backgroundColor: navyHex }}
+              >
+                <div aria-hidden="true" className="absolute right-6 bottom-6 opacity-10 pointer-events-none">
+                  <HeartBrandEmblem color="#FFFFFF" size="lg" />
+                </div>
+
+                <div className="flex items-start gap-4 relative z-10">
+                  <div className="p-3 rounded-2xl bg-white/10 shrink-0">
+                    <Calendar className="w-8 h-8 text-white" strokeWidth={1.7} />
+                  </div>
+                  <div className="space-y-1.5">
+                    <h2
+                      className="font-['Playfair_Display',serif] font-bold leading-tight"
+                      style={{ fontSize: 'clamp(1.6rem, 2.5vw, 2.15rem)' }}
+                    >
+                      Agende sua consulta hoje!
+                    </h2>
+                    <p className="text-sm sm:text-[15px] text-white/85">
+                      Cuide da sua saúde com quem se importa.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="relative z-10">
+                  <a
+                    href={isPreview ? '#contato' : registerUrl}
+                    onClick={(e) => isPreview && e.preventDefault()}
+                    style={{ backgroundColor: goldHex, color: goldText }}
+                    className="inline-flex items-center gap-2.5 px-7 py-3.5 rounded-full text-sm font-bold shadow-md hover:opacity-92 transition-opacity"
+                  >
+                    <span>Agendar atendimento</span>
+                    <ArrowRight className="w-4 h-4 shrink-0" />
+                  </a>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Additional units if more than 1 */}
+        {site.showUnits && units.length > 1 && (
+          <section className="bg-[#F6F8FB] border-t border-[#E6ECF2] py-14">
+            <div className="max-w-7xl mx-auto px-5 sm:px-8 space-y-8">
+              <div className="text-center space-y-1">
+                <p className="text-xs font-bold tracking-[0.2em] uppercase" style={{ color: goldHex }}>
+                  Nossas Unidades
+                </p>
+                <h2
+                  className="font-['Playfair_Display',serif] text-2xl sm:text-3xl font-bold"
+                  style={{ color: navyHex }}
+                >
+                  Endereços de atendimento
+                </h2>
+              </div>
+              <UnitsCards units={units} clinic={clinic} accentColor={goldHex} titleColor={navyHex} />
+            </div>
+          </section>
+        )}
+      </main>
+
+      <EditorialFooter
+        data={data}
+        footerBg={footerHex}
+        accentStripeColor={goldHex}
+        loginUrl={loginUrl}
+        registerUrl={registerUrl}
+        whatsappUrl={whatsappUrl}
+        isPreview={isPreview}
+      />
+      {floatingWhatsapp}
     </div>
   );
 }
@@ -652,12 +1733,8 @@ export function ClinicSiteRenderer({
   data: PublicClinicSiteBundle;
   isPreview?: boolean;
 }) {
-  const { clinic, site, specialties, professionals, units, services } = data;
-  const primaryColor = clinic.primaryColor || '#134E52';
-  const accentColor = clinic.accentColor || '#388D72';
-  const primaryText = getReadableTextOnColor(primaryColor);
+  const { clinic, site } = data;
   const heroPhoto = site.heroImageUrl || getTemplateDefaultImage(site.templateKey);
-  const navItems = buildNavItems(site);
   const registerUrl = `/?clinic=${encodeURIComponent(clinic.id)}&mode=register`;
   const loginUrl = `/?clinic=${encodeURIComponent(clinic.id)}&mode=login`;
   const whatsappUrl = buildWhatsappUrl(site.whatsappNumber || clinic.phone, clinic.fantasyName);
@@ -676,720 +1753,80 @@ export function ClinicSiteRenderer({
       </a>
     ) : null;
 
-  // ===================== TEMPLATE 2: MULTIESPECIALIDADES =====================
+  // TEMPLATE 2: MULTIESPECIALIDADES — Exact VidaPlena standard (Deep Navy + Gold)
   if (site.templateKey === 'ESPECIALIDADES') {
     return (
-      <div id="topo" className="min-h-screen bg-[#F6F8F7] text-[#18231F] flex flex-col">
-        <PublicHeader
-          clinicName={clinic.fantasyName}
-          logoUrl={clinic.logoUrl}
-          navItems={navItems}
-          ctaLabel={site.ctaLabel || 'Agendar consulta'}
-          registerUrl={registerUrl}
-          primaryColor={primaryColor}
-          primaryText={primaryText}
-          onDark
-          isPreview={isPreview}
-        />
-
-        <main className="flex-1">
-          <section className="relative overflow-hidden bg-[#102E30] text-white">
-            <ResilientPhoto
-              src={heroPhoto}
-              alt={clinic.fantasyName}
-              className="absolute inset-0 w-full h-full object-cover"
-              fallbackBg={primaryColor}
-              fallbackLabel={clinic.fantasyName}
-            />
-            <div className="absolute inset-0 bg-gradient-to-r from-[#0B2325]/92 via-[#0B2325]/76 to-[#0B2325]/45" />
-            <div className="relative max-w-6xl mx-auto px-5 sm:px-8 py-20 sm:py-28">
-              <div className="max-w-2xl space-y-6">
-                <p className="text-xs font-medium tracking-wide text-white/80">
-                  {clinic.fantasyName} · {site.openingHoursText || 'Atendimento com hora marcada'}
-                </p>
-                <h1
-                  className="font-display font-bold tracking-tight text-white leading-[1.1]"
-                  style={{ fontSize: 'clamp(2.25rem, 4vw, 3.5rem)', textWrap: 'balance' }}
-                >
-                  {site.heroTitle}
-                </h1>
-                <p className="text-base sm:text-lg text-white/85 leading-relaxed max-w-[58ch]">
-                  {site.heroSubtitle}
-                </p>
-                <div className="flex flex-wrap items-center gap-4 pt-2">
-                  <a
-                    href={isPreview ? '#contato' : registerUrl}
-                    onClick={(e) => isPreview && e.preventDefault()}
-                    style={{ backgroundColor: '#FFFFFF', color: '#102E30' }}
-                    className="inline-flex items-center gap-2 px-5 py-3 rounded-lg text-sm font-semibold hover:opacity-90 transition-opacity"
-                  >
-                    <span>{site.ctaLabel || 'Agendar consulta'}</span>
-                    <ArrowUpRight className="w-4 h-4" />
-                  </a>
-                  <a
-                    href={isPreview ? '#topo' : loginUrl}
-                    onClick={(e) => isPreview && e.preventDefault()}
-                    className="text-sm font-medium text-white/90 hover:text-white underline underline-offset-4"
-                  >
-                    Já sou paciente
-                  </a>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          <section className="bg-white border-b border-[#E4EAE7]">
-            <div className="max-w-6xl mx-auto px-5 sm:px-8 py-6 grid grid-cols-2 sm:grid-cols-4 gap-6 text-sm">
-              <div>
-                <p className="text-2xl font-bold tabular-nums" style={{ color: primaryColor }}>
-                  {specialties.length || 1}
-                </p>
-                <p className="text-xs text-[#5D6B65] mt-0.5">Especialidades ativas</p>
-              </div>
-              <div>
-                <p className="text-2xl font-bold tabular-nums" style={{ color: primaryColor }}>
-                  {professionals.length || 0}
-                </p>
-                <p className="text-xs text-[#5D6B65] mt-0.5">Profissionais verificados</p>
-              </div>
-              <div>
-                <p className="text-2xl font-bold tabular-nums" style={{ color: primaryColor }}>
-                  {Math.max(1, units.length)}
-                </p>
-                <p className="text-xs text-[#5D6B65] mt-0.5">Unidades de atendimento</p>
-              </div>
-              <div>
-                <p className="text-2xl font-bold tabular-nums" style={{ color: primaryColor }}>
-                  {services.length || 0}
-                </p>
-                <p className="text-xs text-[#5D6B65] mt-0.5">Serviços catalogados</p>
-              </div>
-            </div>
-          </section>
-
-          {site.showSpecialties && (
-            <section id="especialidades" className="max-w-6xl mx-auto px-5 sm:px-8 py-16 sm:py-20 space-y-8">
-              <div className="max-w-2xl">
-                <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#18231F]">
-                  Especialidades e áreas de cuidado
-                </h2>
-                <p className="text-sm sm:text-base text-[#55635D] mt-2">
-                  Equipe integrada para acompanhamento completo em um só lugar.
-                </p>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-6 border-t border-[#E4EAE7] pt-8">
-                {(specialties.length > 0
-                  ? specialties
-                  : [{ id: 'default', name: 'Atendimento Clínico', councilType: 'Equipe qualificada' }]
-                ).map((s, idx) => (
-                  <div key={s.id} className="pb-6 border-b border-[#E4EAE7] space-y-1.5">
-                    <span className="text-xs font-mono tabular-nums" style={{ color: accentColor }}>
-                      {String(idx + 1).padStart(2, '0')}.
-                    </span>
-                    <h3 className="text-lg font-semibold text-[#18231F]">{s.name}</h3>
-                    {s.councilType && <p className="text-xs text-[#64726C]">{s.councilType}</p>}
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {site.showAbout && (
-            <section id="sobre" className="bg-white border-y border-[#E4EAE7]">
-              <div className="max-w-6xl mx-auto px-5 sm:px-8 py-16 sm:py-20 grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
-                <h2 className="lg:col-span-4 font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#18231F]">
-                  {site.aboutTitle}
-                </h2>
-                <div className="lg:col-span-8 space-y-4">
-                  <p className="text-base leading-relaxed text-[#43504A] whitespace-pre-line max-w-[70ch]">
-                    {site.aboutText}
-                  </p>
-                  {site.openingHoursText && (
-                    <p className="inline-flex items-center gap-2 text-sm text-[#5D6B65] pt-2">
-                      <Clock className="w-4 h-4 shrink-0" />
-                      <span>{site.openingHoursText}</span>
-                    </p>
-                  )}
-                </div>
-              </div>
-            </section>
-          )}
-
-          {site.showProfessionals && (
-            <section id="equipe" className="max-w-6xl mx-auto px-5 sm:px-8 py-16 sm:py-20 space-y-8">
-              <div>
-                <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#18231F]">
-                  Corpo clínico
-                </h2>
-                <p className="text-sm sm:text-base text-[#55635D] mt-2">
-                  Profissionais com registro ativo e atendimento pela plataforma da clínica.
-                </p>
-              </div>
-              <ProfessionalsGrid
-                professionals={professionals}
-                primaryColor={primaryColor}
-                primaryText={primaryText}
-              />
-            </section>
-          )}
-
-          {site.showUnits && (
-            <section id="unidades" className="bg-white border-y border-[#E4EAE7]">
-              <div className="max-w-6xl mx-auto px-5 sm:px-8 py-16 sm:py-20 space-y-8">
-                <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#18231F]">
-                  Unidades e contato
-                </h2>
-                <UnitsGrid units={units} clinic={clinic} />
-              </div>
-            </section>
-          )}
-
-          {site.showFaq && site.faq.length > 0 && (
-            <section id="faq" className="max-w-4xl mx-auto px-5 sm:px-8 py-16 sm:py-20 space-y-8">
-              <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#18231F]">
-                Perguntas frequentes
-              </h2>
-              <FaqAccordion items={site.faq} />
-            </section>
-          )}
-        </main>
-
-        <PublicFooter data={data} loginUrl={loginUrl} registerUrl={registerUrl} isPreview={isPreview} dark />
-        {floatingWhatsapp}
-      </div>
-    );
-  }
-
-  // ===================== TEMPLATE 3: ACOLHEDOR & HUMANIZADO =====================
-  if (site.templateKey === 'ACOLHEDOR') {
-    return (
-      <div id="topo" className="min-h-screen bg-[#FAF9F6] text-[#222624] flex flex-col">
-        <PublicHeader
-          clinicName={clinic.fantasyName}
-          logoUrl={clinic.logoUrl}
-          navItems={navItems}
-          ctaLabel={site.ctaLabel || 'Agendar consulta'}
-          registerUrl={registerUrl}
-          primaryColor={primaryColor}
-          primaryText={primaryText}
-          fontClass="font-['Playfair_Display',serif]"
-          isPreview={isPreview}
-        />
-
-        <main className="flex-1">
-          <section className="max-w-6xl mx-auto px-5 sm:px-8 pt-12 pb-16 sm:py-20 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-stretch">
-            <div className="lg:col-span-6 flex flex-col justify-center space-y-6">
-              <p className="text-xs font-medium tracking-wide text-[#5C6661]">
-                {clinic.fantasyName} · {site.openingHoursText || 'Cuidado próximo e individualizado'}
-              </p>
-              <h1
-                className="font-['Playfair_Display',serif] font-semibold text-[#1D2421] leading-[1.12] tracking-tight"
-                style={{ fontSize: 'clamp(2.25rem, 4vw, 3.5rem)', textWrap: 'balance' }}
-              >
-                {site.heroTitle}
-              </h1>
-              <p className="text-base sm:text-lg text-[#505B56] leading-relaxed max-w-[54ch]">
-                {site.heroSubtitle}
-              </p>
-              <div className="flex flex-wrap items-center gap-4 pt-2">
-                <a
-                  href={isPreview ? '#contato' : registerUrl}
-                  onClick={(e) => isPreview && e.preventDefault()}
-                  style={{ backgroundColor: primaryColor, color: primaryText }}
-                  className="inline-flex items-center gap-2 px-6 py-3 rounded-full text-sm font-semibold hover:opacity-90 transition-opacity"
-                >
-                  <span>{site.ctaLabel || 'Agendar consulta'}</span>
-                  <ArrowUpRight className="w-4 h-4" />
-                </a>
-                {whatsappUrl && (
-                  <a
-                    href={isPreview ? '#topo' : whatsappUrl}
-                    target={isPreview ? undefined : '_blank'}
-                    rel={isPreview ? undefined : 'noopener noreferrer'}
-                    onClick={(e) => isPreview && e.preventDefault()}
-                    className="text-sm font-medium text-[#2F3B36] hover:underline underline-offset-4"
-                  >
-                    Falar no WhatsApp
-                  </a>
-                )}
-              </div>
-            </div>
-            <div className="lg:col-span-6">
-              <ResilientPhoto
-                src={heroPhoto}
-                alt={clinic.fantasyName}
-                className="w-full h-72 sm:h-96 lg:h-full lg:min-h-[420px] object-cover rounded-3xl"
-                fallbackBg={primaryColor}
-                fallbackLabel={clinic.fantasyName}
-              />
-            </div>
-          </section>
-
-          {site.showAbout && (
-            <section id="sobre" className="bg-white border-y border-[#ECEAE4]">
-              <div className="max-w-4xl mx-auto px-5 sm:px-8 py-16 sm:py-20 text-center space-y-5">
-                <h2 className="font-['Playfair_Display',serif] text-2xl sm:text-4xl font-semibold text-[#1D2421]">
-                  {site.aboutTitle}
-                </h2>
-                <p className="text-base sm:text-lg leading-relaxed text-[#505B56] whitespace-pre-line">
-                  {site.aboutText}
-                </p>
-              </div>
-            </section>
-          )}
-
-          {site.showSpecialties && (
-            <section id="especialidades" className="max-w-6xl mx-auto px-5 sm:px-8 py-16 sm:py-20 space-y-8">
-              <div className="text-center max-w-2xl mx-auto">
-                <h2 className="font-['Playfair_Display',serif] text-2xl sm:text-3xl font-semibold text-[#1D2421]">
-                  Áreas de acompanhamento
-                </h2>
-                <p className="text-sm sm:text-base text-[#5C6661] mt-2">
-                  Cada especialidade atua em diálogo para cuidar do paciente de forma integral.
-                </p>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-                {(specialties.length > 0
-                  ? specialties
-                  : [{ id: 'default', name: 'Acompanhamento Humanizado', councilType: 'Atendimento particular' }]
-                ).map((s) => (
-                  <div key={s.id} className="p-6 rounded-2xl bg-white border border-[#ECEAE4] space-y-1.5">
-                    <h3 className="text-base font-semibold text-[#1D2421]">{s.name}</h3>
-                    {s.councilType && <p className="text-xs text-[#6B7470]">{s.councilType}</p>}
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {site.showProfessionals && (
-            <section id="equipe" className="bg-white border-y border-[#ECEAE4]">
-              <div className="max-w-6xl mx-auto px-5 sm:px-8 py-16 sm:py-20 space-y-8">
-                <h2 className="font-['Playfair_Display',serif] text-2xl sm:text-3xl font-semibold text-[#1D2421] text-center">
-                  Quem cuida de você
-                </h2>
-                <ProfessionalsGrid
-                  professionals={professionals}
-                  primaryColor={primaryColor}
-                  primaryText={primaryText}
-                  rounded="rounded-2xl"
-                />
-              </div>
-            </section>
-          )}
-
-          {site.showUnits && (
-            <section id="unidades" className="max-w-6xl mx-auto px-5 sm:px-8 py-16 sm:py-20 space-y-8">
-              <h2 className="font-['Playfair_Display',serif] text-2xl sm:text-3xl font-semibold text-[#1D2421]">
-                Onde nos encontrar
-              </h2>
-              <UnitsGrid units={units} clinic={clinic} />
-            </section>
-          )}
-
-          {site.showFaq && site.faq.length > 0 && (
-            <section id="faq" className="bg-white border-t border-[#ECEAE4]">
-              <div className="max-w-3xl mx-auto px-5 sm:px-8 py-16 sm:py-20 space-y-8">
-                <h2 className="font-['Playfair_Display',serif] text-2xl sm:text-3xl font-semibold text-[#1D2421]">
-                  Dúvidas frequentes
-                </h2>
-                <FaqAccordion items={site.faq} borderColor="border-[#ECEAE4]" />
-              </div>
-            </section>
-          )}
-        </main>
-
-        <PublicFooter data={data} loginUrl={loginUrl} registerUrl={registerUrl} isPreview={isPreview} />
-        {floatingWhatsapp}
-      </div>
-    );
-  }
-
-  // ===================== TEMPLATE 4: CONSULTÓRIO DIRETO =====================
-  if (site.templateKey === 'CONSULTORIO') {
-    return (
-      <div id="topo" className="min-h-screen bg-white text-[#18231F] flex flex-col">
-        <PublicHeader
-          clinicName={clinic.fantasyName}
-          logoUrl={clinic.logoUrl}
-          navItems={navItems}
-          ctaLabel={site.ctaLabel || 'Agendar'}
-          registerUrl={registerUrl}
-          primaryColor={primaryColor}
-          primaryText={primaryText}
-          isPreview={isPreview}
-        />
-
-        <main className="flex-1">
-          <section className="max-w-5xl mx-auto px-5 sm:px-8 py-14 sm:py-20 space-y-10">
-            <div className="space-y-5 max-w-3xl">
-              <p className="text-xs font-medium text-[#64726C]">
-                {clinic.fantasyName} · {clinic.phone}
-              </p>
-              <h1
-                className="font-display font-bold tracking-tight text-[#18231F] leading-[1.1]"
-                style={{ fontSize: 'clamp(2.15rem, 3.8vw, 3.25rem)', textWrap: 'balance' }}
-              >
-                {site.heroTitle}
-              </h1>
-              <p className="text-base sm:text-lg text-[#505E58] leading-relaxed max-w-[60ch]">
-                {site.heroSubtitle}
-              </p>
-              <div className="flex flex-wrap items-center gap-4 pt-1">
-                <a
-                  href={isPreview ? '#contato' : registerUrl}
-                  onClick={(e) => isPreview && e.preventDefault()}
-                  style={{ backgroundColor: primaryColor, color: primaryText }}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold hover:opacity-90 transition-opacity"
-                >
-                  <span>{site.ctaLabel || 'Agendar consulta'}</span>
-                  <ArrowUpRight className="w-4 h-4" />
-                </a>
-                <a
-                  href={isPreview ? '#topo' : loginUrl}
-                  onClick={(e) => isPreview && e.preventDefault()}
-                  className="text-sm font-medium text-[#4A5852] hover:text-[#18231F] underline underline-offset-4"
-                >
-                  Portal do paciente
-                </a>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
-              <div className="lg:col-span-7">
-                <ResilientPhoto
-                  src={heroPhoto}
-                  alt={clinic.fantasyName}
-                  className="w-full h-64 sm:h-80 lg:h-full lg:min-h-[320px] object-cover rounded-xl"
-                  fallbackBg={primaryColor}
-                  fallbackLabel={clinic.fantasyName}
-                />
-              </div>
-              <div className="lg:col-span-5 border border-[#E4EAE7] rounded-xl p-6 flex flex-col justify-between gap-6 bg-[#FAFBFB]">
-                <div className="space-y-4">
-                  <h2 className="text-base font-semibold text-[#18231F]">Informações rápidas</h2>
-                  <div className="space-y-3 text-sm text-[#4F5D57]">
-                    <p className="flex items-start gap-2.5">
-                      <MapPin className="w-4 h-4 mt-0.5 shrink-0 text-[#6B7872]" />
-                      <span>{clinic.address}</span>
-                    </p>
-                    <p className="flex items-center gap-2.5 tabular-nums">
-                      <Phone className="w-4 h-4 shrink-0 text-[#6B7872]" />
-                      <span>{clinic.phone}</span>
-                    </p>
-                    <p className="flex items-center gap-2.5">
-                      <Clock className="w-4 h-4 shrink-0 text-[#6B7872]" />
-                      <span>{site.openingHoursText || 'Segunda a sexta, com hora marcada'}</span>
-                    </p>
-                    {clinic.website && (
-                      <p className="flex items-center gap-2.5">
-                        <Globe className="w-4 h-4 shrink-0 text-[#6B7872]" />
-                        <span className="truncate">{clinic.website}</span>
-                      </p>
-                    )}
-                  </div>
-                </div>
-                {whatsappUrl && (
-                  <a
-                    href={isPreview ? '#topo' : whatsappUrl}
-                    target={isPreview ? undefined : '_blank'}
-                    rel={isPreview ? undefined : 'noopener noreferrer'}
-                    onClick={(e) => isPreview && e.preventDefault()}
-                    className="w-full py-2.5 px-4 rounded-lg border border-[#CED9D4] bg-white hover:bg-[#F3F6F4] text-sm font-semibold text-[#18231F] inline-flex items-center justify-center gap-2 transition-colors"
-                  >
-                    <MessageCircle className="w-4 h-4" />
-                    <span>Chamar no WhatsApp</span>
-                  </a>
-                )}
-              </div>
-            </div>
-          </section>
-
-          {site.showSpecialties && (
-            <section id="especialidades" className="border-t border-[#E4EAE7]">
-              <div className="max-w-5xl mx-auto px-5 sm:px-8 py-14 space-y-6">
-                <h2 className="font-display text-xl sm:text-2xl font-bold text-[#18231F]">
-                  Especialidades e atendimentos
-                </h2>
-                <div className="divide-y divide-[#E4EAE7] border-y border-[#E4EAE7]">
-                  {(specialties.length > 0
-                    ? specialties
-                    : [{ id: 'default', name: 'Consulta particular', councilType: 'Agendamento prévio' }]
-                  ).map((s) => (
-                    <div key={s.id} className="py-4 flex items-center justify-between gap-4">
-                      <span className="text-sm sm:text-base font-medium text-[#18231F]">{s.name}</span>
-                      <span className="text-xs text-[#6B7872]">{s.councilType || 'Consulta'}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </section>
-          )}
-
-          {site.showAbout && (
-            <section id="sobre" className="border-t border-[#E4EAE7] bg-[#FAFBFB]">
-              <div className="max-w-5xl mx-auto px-5 sm:px-8 py-14 space-y-4">
-                <h2 className="font-display text-xl sm:text-2xl font-bold text-[#18231F]">{site.aboutTitle}</h2>
-                <p className="text-base leading-relaxed text-[#4F5D57] whitespace-pre-line max-w-[72ch]">
-                  {site.aboutText}
-                </p>
-              </div>
-            </section>
-          )}
-
-          {site.showProfessionals && professionals.length > 0 && (
-            <section id="equipe" className="border-t border-[#E4EAE7]">
-              <div className="max-w-5xl mx-auto px-5 sm:px-8 py-14 space-y-6">
-                <h2 className="font-display text-xl sm:text-2xl font-bold text-[#18231F]">Equipe</h2>
-                <ProfessionalsGrid
-                  professionals={professionals}
-                  primaryColor={primaryColor}
-                  primaryText={primaryText}
-                />
-              </div>
-            </section>
-          )}
-
-          {site.showUnits && units.length > 1 && (
-            <section id="unidades" className="border-t border-[#E4EAE7] bg-[#FAFBFB]">
-              <div className="max-w-5xl mx-auto px-5 sm:px-8 py-14 space-y-6">
-                <h2 className="font-display text-xl sm:text-2xl font-bold text-[#18231F]">Unidades</h2>
-                <UnitsGrid units={units} clinic={clinic} />
-              </div>
-            </section>
-          )}
-
-          {site.showFaq && site.faq.length > 0 && (
-            <section id="faq" className="border-t border-[#E4EAE7]">
-              <div className="max-w-3xl mx-auto px-5 sm:px-8 py-14 space-y-6">
-                <h2 className="font-display text-xl sm:text-2xl font-bold text-[#18231F]">Dúvidas</h2>
-                <FaqAccordion items={site.faq} />
-              </div>
-            </section>
-          )}
-        </main>
-
-        <PublicFooter data={data} loginUrl={loginUrl} registerUrl={registerUrl} isPreview={isPreview} />
-        {floatingWhatsapp}
-      </div>
-    );
-  }
-
-  // ===================== TEMPLATE 1 (DEFAULT): CLÍNICA MODERNA =====================
-  return (
-    <div id="topo" className="min-h-screen bg-[#F7F9F8] text-[#18231F] flex flex-col">
-      <PublicHeader
-        clinicName={clinic.fantasyName}
-        logoUrl={clinic.logoUrl}
-        navItems={navItems}
-        ctaLabel={site.ctaLabel || 'Agendar consulta'}
-        registerUrl={registerUrl}
-        primaryColor={primaryColor}
-        primaryText={primaryText}
+      <EditorialNavyGoldLayout
+        data={data}
         isPreview={isPreview}
+        navyHex="#072A4E"
+        footerHex="#051F3A"
+        goldHex="#C88F2D"
+        heroPhoto={heroPhoto}
+        registerUrl={registerUrl}
+        loginUrl={loginUrl}
+        whatsappUrl={whatsappUrl}
+        floatingWhatsapp={floatingWhatsapp}
       />
+    );
+  }
 
-      <main className="flex-1">
-        {/* Hero Split */}
-        <section className="bg-white border-b border-[#E4EAE7]">
-          <div className="max-w-6xl mx-auto px-5 sm:px-8 py-14 sm:py-20 grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch">
-            <div className="lg:col-span-6 flex flex-col justify-center space-y-6">
-              <p className="text-xs font-medium text-[#5D6B65]">
-                {clinic.fantasyName} · {site.openingHoursText || 'Atendimento agendado'}
-              </p>
-              <h1
-                className="font-display font-bold tracking-tight text-[#18231F] leading-[1.08]"
-                style={{ fontSize: 'clamp(2.25rem, 4vw, 3.5rem)', textWrap: 'balance' }}
-              >
-                {site.heroTitle}
-              </h1>
-              <p className="text-base sm:text-lg text-[#4F5D57] leading-relaxed max-w-[54ch]">
-                {site.heroSubtitle}
-              </p>
-              <div className="flex flex-wrap items-center gap-4 pt-2">
-                <a
-                  href={isPreview ? '#contato' : registerUrl}
-                  onClick={(e) => isPreview && e.preventDefault()}
-                  style={{ backgroundColor: primaryColor, color: primaryText }}
-                  className="inline-flex items-center gap-2 px-5 py-3 rounded-lg text-sm font-semibold hover:opacity-90 transition-opacity"
-                >
-                  <span>{site.ctaLabel || 'Agendar consulta'}</span>
-                  <ArrowUpRight className="w-4 h-4" />
-                </a>
-                <a
-                  href={isPreview ? '#topo' : loginUrl}
-                  onClick={(e) => isPreview && e.preventDefault()}
-                  className="text-sm font-semibold text-[#2E3C36] hover:text-[#18231F] underline underline-offset-4"
-                >
-                  Área do paciente
-                </a>
-              </div>
-            </div>
+  // TEMPLATE 4: CONSULTÓRIO DIRETO — VidaPlena standard harmonized with clinic colors
+  if (site.templateKey === 'CONSULTORIO') {
+    const clinicPrimary = clinic.primaryColor || '#072A4E';
+    const clinicAccent = clinic.accentColor || '#C88F2D';
+    const deepPrimary = mixHex(clinicPrimary, '#031320', 0.25);
+    const footerColor = mixHex(clinicPrimary, '#020B14', 0.45);
+    return (
+      <EditorialNavyGoldLayout
+        data={data}
+        isPreview={isPreview}
+        navyHex={deepPrimary}
+        footerHex={footerColor}
+        goldHex={clinicAccent}
+        heroPhoto={heroPhoto}
+        registerUrl={registerUrl}
+        loginUrl={loginUrl}
+        whatsappUrl={whatsappUrl}
+        floatingWhatsapp={floatingWhatsapp}
+      />
+    );
+  }
 
-            <div className="lg:col-span-6">
-              <ResilientPhoto
-                src={heroPhoto}
-                alt={clinic.fantasyName}
-                className="w-full h-72 sm:h-96 lg:h-full lg:min-h-[420px] object-cover rounded-2xl"
-                fallbackBg={primaryColor}
-                fallbackLabel={clinic.fantasyName}
-              />
-            </div>
-          </div>
-        </section>
+  // TEMPLATE 3: ACOLHEDOR & HUMANIZADO — Vitta standard harmonized with clinic colors
+  if (site.templateKey === 'ACOLHEDOR') {
+    const clinicPrimary = clinic.primaryColor || '#0B433B';
+    const softBg = mixHex(clinicPrimary, '#FFFFFF', 0.91);
+    const footerColor = mixHex(clinicPrimary, '#031613', 0.38);
+    return (
+      <EditorialEmeraldLayout
+        data={data}
+        isPreview={isPreview}
+        primaryHex={clinicPrimary}
+        softBgHex={softBg}
+        footerHex={footerColor}
+        heroPhoto={heroPhoto}
+        registerUrl={registerUrl}
+        loginUrl={loginUrl}
+        whatsappUrl={whatsappUrl}
+        floatingWhatsapp={floatingWhatsapp}
+      />
+    );
+  }
 
-        {/* Highlights row below hero split */}
-        <section className="max-w-6xl mx-auto px-5 sm:px-8 py-8">
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-6 border-b border-[#E4EAE7] pb-8 text-sm">
-            <div>
-              <p className="font-semibold text-[#18231F]">Horários</p>
-              <p className="text-xs text-[#5D6B65] mt-1">{site.openingHoursText || 'Segunda a sexta'}</p>
-            </div>
-            <div>
-              <p className="font-semibold text-[#18231F]">Telefone</p>
-              <p className="text-xs text-[#5D6B65] mt-1 tabular-nums">{clinic.phone}</p>
-            </div>
-            <div>
-              <p className="font-semibold text-[#18231F]">Especialidades</p>
-              <p className="text-xs text-[#5D6B65] mt-1 tabular-nums">
-                {specialties.length > 0 ? `${specialties.length} área(s) ativa(s)` : 'Atendimento clínico'}
-              </p>
-            </div>
-            <div>
-              <p className="font-semibold text-[#18231F]">Unidades</p>
-              <p className="text-xs text-[#5D6B65] mt-1 tabular-nums">
-                {Math.max(1, units.length)} endereço(s)
-              </p>
-            </div>
-          </div>
-        </section>
-
-        {/* Asymmetric Bento Specialties */}
-        {site.showSpecialties && (
-          <section id="especialidades" className="max-w-6xl mx-auto px-5 sm:px-8 py-12 sm:py-16 space-y-8">
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-              <div>
-                <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#18231F]">
-                  Especialidades oferecidas
-                </h2>
-                <p className="text-sm sm:text-base text-[#55635D] mt-1.5">
-                  Atendimento planejado com registro profissional e acompanhamento pelo portal.
-                </p>
-              </div>
-              <a
-                href={isPreview ? '#contato' : registerUrl}
-                onClick={(e) => isPreview && e.preventDefault()}
-                className="text-sm font-semibold underline underline-offset-4 whitespace-nowrap shrink-0"
-                style={{ color: primaryColor }}
-              >
-                Solicitar agendamento
-              </a>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-              {(specialties.length > 0
-                ? specialties
-                : [{ id: 'default', name: 'Atendimento Multiprofissional', councilType: 'Consulta agendada' }]
-              ).map((s, idx) => (
-                <div
-                  key={s.id}
-                  className={`p-6 rounded-xl border border-[#E4EAE7] bg-white flex flex-col justify-between gap-4 ${
-                    idx === 0 && specialties.length >= 2 ? 'md:col-span-2' : ''
-                  }`}
-                >
-                  <div className="space-y-2">
-                    <span className="text-xs font-mono tabular-nums text-[#6B7872]">
-                      {String(idx + 1).padStart(2, '0')}
-                    </span>
-                    <h3 className="text-lg font-semibold text-[#18231F]">{s.name}</h3>
-                    {s.councilType && <p className="text-xs text-[#64726C]">{s.councilType}</p>}
-                  </div>
-                  {services.filter((sv) => sv.specialtyName === s.name).length > 0 && (
-                    <p className="text-xs text-[#5A6862] border-t border-[#EEF2F0] pt-3">
-                      {services
-                        .filter((sv) => sv.specialtyName === s.name)
-                        .slice(0, 3)
-                        .map((sv) => sv.name)
-                        .join(' · ')}
-                    </p>
-                  )}
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
-
-        {/* About */}
-        {site.showAbout && (
-          <section id="sobre" className="bg-white border-y border-[#E4EAE7]">
-            <div className="max-w-6xl mx-auto px-5 sm:px-8 py-16 sm:py-20 grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
-              <div className="lg:col-span-5">
-                <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#18231F]">
-                  {site.aboutTitle}
-                </h2>
-              </div>
-              <div className="lg:col-span-7 space-y-5">
-                <p className="text-base leading-relaxed text-[#43504A] whitespace-pre-line max-w-[68ch]">
-                  {site.aboutText}
-                </p>
-                <a
-                  href={isPreview ? '#contato' : registerUrl}
-                  onClick={(e) => isPreview && e.preventDefault()}
-                  style={{ backgroundColor: primaryColor, color: primaryText }}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold hover:opacity-90 transition-opacity"
-                >
-                  <span>{site.ctaLabel || 'Agendar consulta'}</span>
-                  <ArrowUpRight className="w-4 h-4" />
-                </a>
-              </div>
-            </div>
-          </section>
-        )}
-
-        {/* Team */}
-        {site.showProfessionals && (
-          <section id="equipe" className="max-w-6xl mx-auto px-5 sm:px-8 py-16 sm:py-20 space-y-8">
-            <div>
-              <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#18231F]">
-                Nossa equipe
-              </h2>
-              <p className="text-sm sm:text-base text-[#55635D] mt-1.5">
-                Especialistas habilitados prontos para cuidar de cada etapa do seu atendimento.
-              </p>
-            </div>
-            <ProfessionalsGrid
-              professionals={professionals}
-              primaryColor={primaryColor}
-              primaryText={primaryText}
-            />
-          </section>
-        )}
-
-        {/* Units */}
-        {site.showUnits && (
-          <section id="unidades" className="bg-white border-y border-[#E4EAE7]">
-            <div className="max-w-6xl mx-auto px-5 sm:px-8 py-16 sm:py-20 space-y-8">
-              <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#18231F]">
-                Unidades e localização
-              </h2>
-              <UnitsGrid units={units} clinic={clinic} />
-            </div>
-          </section>
-        )}
-
-        {/* FAQ */}
-        {site.showFaq && site.faq.length > 0 && (
-          <section id="faq" className="max-w-4xl mx-auto px-5 sm:px-8 py-16 sm:py-20 space-y-8">
-            <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#18231F]">
-              Perguntas frequentes
-            </h2>
-            <FaqAccordion items={site.faq} />
-          </section>
-        )}
-      </main>
-
-      <PublicFooter data={data} loginUrl={loginUrl} registerUrl={registerUrl} isPreview={isPreview} />
-      {floatingWhatsapp}
-    </div>
+  // TEMPLATE 1 (DEFAULT): CLÍNICA MODERNA — Exact Vitta standard (Deep Emerald + Sage Mint)
+  return (
+    <EditorialEmeraldLayout
+      data={data}
+      isPreview={isPreview}
+      primaryHex="#0B433B"
+      softBgHex="#EAF3EE"
+      footerHex="#08332D"
+      heroPhoto={heroPhoto}
+      registerUrl={registerUrl}
+      loginUrl={loginUrl}
+      whatsappUrl={whatsappUrl}
+      floatingWhatsapp={floatingWhatsapp}
+    />
   );
 }
