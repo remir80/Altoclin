@@ -15,6 +15,7 @@ import {
 } from '../lib/crypto.ts';
 import { recordAudit } from '../lib/audit.ts';
 import { notifyTenantRoles } from '../lib/notifications.ts';
+import { checkCouncilRegistrationOnline } from '../lib/council-verification.ts';
 import {
   asyncRoute,
   authenticateSession,
@@ -24,11 +25,13 @@ import {
 import {
   AccountStatus,
   BRAND_CONFIG,
+  inferCouncilTypeFromSpecialty,
   loginSchema,
   maskCPF,
   normalizeDigits,
   registrationStatusCheckSchema,
   selfRegisterSchema,
+  SPECIALTY_COUNCIL_MAP,
   updateProfileSchema,
   UserRole,
 } from '../../../../packages/shared/src/index.ts';
@@ -87,6 +90,83 @@ export function createAuthRouter(db: AppDatabase, cfg: AuthRouterConfig = {}): R
     })
   );
 
+  // Lista pública mínima de especialidades ativas da clínica para seleção no autocadastro
+  router.get(
+    '/public/clinics/:clinicId/specialties',
+    asyncRoute(async (req, res) => {
+      const clinic = await db.queryOne<{ id: string }>(
+        `SELECT id FROM clinics WHERE id = ? AND subscription_status IN ('ACTIVE', 'TRIAL')`,
+        [req.params.clinicId]
+      );
+      if (!clinic) {
+        return res.status(404).json({ error: 'Clínica não encontrada ou indisponível.' });
+      }
+      const rows = await db.queryAll<{ id: string; name: string; councilType: string | null }>(
+        `SELECT id, name, council_type AS "councilType"
+         FROM specialties
+         WHERE tenant_id = ? AND active = 1
+         ORDER BY LOWER(name) ASC`,
+        [clinic.id]
+      );
+      const specialties =
+        rows.length > 0
+          ? rows.map((r) => ({
+              id: r.id,
+              name: r.name,
+              councilType: r.councilType || inferCouncilTypeFromSpecialty(r.name),
+            }))
+          : SPECIALTY_COUNCIL_MAP.map((s) => ({
+              id: `default-${s.name.toLowerCase().replace(/[^a-z0-9]/g, '')}`,
+              name: s.name,
+              councilType: s.councilType,
+            }));
+      res.json({ specialties });
+    })
+  );
+
+  // Verificação pública de registro profissional no conselho (rate-limited)
+  router.post(
+    '/public/validate-council',
+    authLimiter,
+    asyncRoute(async (req, res) => {
+      const tenantId = typeof req.body?.tenantId === 'string' ? req.body.tenantId.trim() : '';
+      const specialty = typeof req.body?.specialty === 'string' ? req.body.specialty.trim() : '';
+      const councilType = typeof req.body?.councilType === 'string' ? req.body.councilType.trim() : '';
+      const councilNumber = typeof req.body?.councilNumber === 'string' ? req.body.councilNumber.trim() : '';
+      const councilUf = typeof req.body?.councilUf === 'string' ? req.body.councilUf.trim().toUpperCase() : '';
+
+      let customSpecialties: Array<{ name: string; councilType: string | null }> = [];
+      let clinicName: string | null = null;
+      if (tenantId) {
+        const clinic = await db.queryOne<{ id: string; fantasy_name: string }>(
+          `SELECT id, fantasy_name FROM clinics WHERE id = ? AND subscription_status IN ('ACTIVE', 'TRIAL')`,
+          [tenantId]
+        );
+        if (clinic) {
+          clinicName = clinic.fantasy_name;
+          customSpecialties = await db.queryAll<{ name: string; councilType: string | null }>(
+            'SELECT name, council_type AS "councilType" FROM specialties WHERE tenant_id = ? AND active = 1',
+            [clinic.id]
+          );
+        }
+      }
+
+      const result = await checkCouncilRegistrationOnline({
+        specialty,
+        councilType: councilType || undefined,
+        councilNumber,
+        councilUf,
+        customSpecialties,
+      });
+
+      const pendingMessage = !result.validated
+        ? `Seu registro não pode ser validado pelo sistema e aparecerá como pendente para a gestão da ${clinicName || 'clínica'}. Verifique se está regular e fale com a gestão.`
+        : null;
+
+      res.json({ ...result, pendingMessage });
+    })
+  );
+
   // Autocadastro: Sou Paciente ou Sou Profissional -> sempre PENDING_APPROVAL
   router.post(
     '/register',
@@ -122,6 +202,39 @@ export function createAuthRouter(db: AppDatabase, cfg: AuthRouterConfig = {}): R
       const nowIso = new Date().toISOString();
       const cpfMasked = data.cpf ? maskCPF(data.cpf) : null;
       const verifyToken = generateOpaqueToken(16);
+
+      let resolvedCouncilType: string | null = data.councilType || null;
+      let councilValidation: {
+        validated: boolean;
+        status: string;
+        message: string;
+        pendingMessage: string | null;
+      } | null = null;
+
+      if (data.userType === 'PROFESSIONAL') {
+        const clinicSpecs = await db.queryAll<{ name: string; councilType: string | null }>(
+          'SELECT name, council_type AS "councilType" FROM specialties WHERE tenant_id = ? AND active = 1',
+          [clinic.id]
+        );
+        resolvedCouncilType =
+          data.councilType || inferCouncilTypeFromSpecialty(data.specialty, clinicSpecs);
+        const lookup = await checkCouncilRegistrationOnline({
+          specialty: data.specialty,
+          councilType: resolvedCouncilType,
+          councilNumber: data.councilNumber,
+          councilUf: data.councilUf,
+          customSpecialties: clinicSpecs,
+        });
+        resolvedCouncilType = lookup.councilType;
+        councilValidation = {
+          validated: lookup.validated,
+          status: lookup.status,
+          message: lookup.message,
+          pendingMessage: lookup.validated
+            ? null
+            : `Seu registro não pode ser validado pelo sistema e aparecerá como pendente para a gestão da ${clinic.fantasy_name}. Verifique se está regular e fale com a gestão.`,
+        };
+      }
 
       await withTransaction(db, async (tx) => {
         await tx.execute(
@@ -161,7 +274,7 @@ export function createAuthRouter(db: AppDatabase, cfg: AuthRouterConfig = {}): R
             data.birthDate || null,
             data.userType === 'PATIENT' ? data.insuranceInfo?.trim() || null : null,
             data.specialty?.trim() || null,
-            data.councilType || null,
+            resolvedCouncilType,
             data.councilNumber?.trim() || null,
             data.councilUf?.toUpperCase() || null,
             nowIso,
@@ -184,7 +297,7 @@ export function createAuthRouter(db: AppDatabase, cfg: AuthRouterConfig = {}): R
           await notifyTenantRoles(tx, clinic.id, [UserRole.CLINIC_MANAGER], {
             type: 'PROFESSIONAL_PENDING_APPROVAL',
             title: 'Novo profissional aguardando aprovação',
-            message: `${data.fullName} (${data.councilType}/${data.councilUf} ${data.councilNumber} · ${data.specialty}) solicitou vínculo.`,
+            message: `${data.fullName} (${resolvedCouncilType}/${data.councilUf} ${data.councilNumber} · ${data.specialty}) solicitou vínculo.`,
           });
         } else {
           await notifyTenantRoles(tx, clinic.id, [UserRole.CLINIC_MANAGER, UserRole.RECEPTION], {
@@ -203,7 +316,11 @@ export function createAuthRouter(db: AppDatabase, cfg: AuthRouterConfig = {}): R
           resourceId: regId,
           outcome: 'ALLOWED',
           ipAddress: req.ip,
-          details: { userType: data.userType, clinicName: clinic.fantasy_name },
+          details: {
+            userType: data.userType,
+            clinicName: clinic.fantasy_name,
+            councilValidated: councilValidation?.validated ?? null,
+          },
         });
       });
 
@@ -213,6 +330,7 @@ export function createAuthRouter(db: AppDatabase, cfg: AuthRouterConfig = {}): R
         status: AccountStatus.PENDING_APPROVAL,
         clinicName: clinic.fantasy_name,
         emailVerificationRequired: true,
+        councilValidation,
         devEmailVerificationToken: smtpConfigured ? undefined : verifyToken,
       });
     })

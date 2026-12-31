@@ -66,6 +66,60 @@ export const TOP_BRAZILIAN_INSURANCES: ReadonlyArray<{
   { name: 'Hapvida NotreDame Intermédica', code: '368253', notes: 'Plano de saúde nacional' },
 ];
 
+export const COUNCIL_META: Record<
+  CouncilType,
+  { fieldLabel: string; shortLabel: string; placeholder: string }
+> = {
+  CRP: { fieldLabel: 'Número do CRP', shortLabel: 'CRP', placeholder: 'Ex.: 06/123456' },
+  CRM: { fieldLabel: 'Número do CRM', shortLabel: 'CRM', placeholder: 'Ex.: 145820' },
+  CRN: { fieldLabel: 'Número do CRN', shortLabel: 'CRN', placeholder: 'Ex.: 3-12345' },
+  CREFITO: { fieldLabel: 'Número do CREFITO', shortLabel: 'CREFITO', placeholder: 'Ex.: 123456-F' },
+  CRFa: { fieldLabel: 'Número do CRFa', shortLabel: 'CRFa', placeholder: 'Ex.: 2-12345' },
+  COFFITO: { fieldLabel: 'Número do COFFITO / CREFITO', shortLabel: 'COFFITO', placeholder: 'Ex.: 123456-TO' },
+  COREN: { fieldLabel: 'Número do COREN', shortLabel: 'COREN', placeholder: 'Ex.: 123456-ENF' },
+  OUTRO: { fieldLabel: 'Número do registro profissional', shortLabel: 'Registro', placeholder: 'Ex.: 12345' },
+};
+
+export const SPECIALTY_COUNCIL_MAP: ReadonlyArray<{
+  name: string;
+  councilType: CouncilType;
+}> = [
+  { name: 'Psicologia', councilType: CouncilType.CRP },
+  { name: 'Psiquiatria', councilType: CouncilType.CRM },
+  { name: 'Medicina', councilType: CouncilType.CRM },
+  { name: 'Nutrição', councilType: CouncilType.CRN },
+  { name: 'Fisioterapia', councilType: CouncilType.CREFITO },
+  { name: 'Enfermagem', councilType: CouncilType.COREN },
+  { name: 'Fonoaudiologia', councilType: CouncilType.CRFa },
+  { name: 'Terapia Ocupacional', councilType: CouncilType.COFFITO },
+];
+
+export function inferCouncilTypeFromSpecialty(
+  specialtyName?: string | null,
+  customSpecialties?: ReadonlyArray<{ name: string; councilType?: string | null }>
+): CouncilType {
+  const normalized = (specialtyName || '').trim().toLowerCase();
+  if (!normalized) return CouncilType.OUTRO;
+  if (customSpecialties && customSpecialties.length > 0) {
+    const matched = customSpecialties.find((s) => s.name.trim().toLowerCase() === normalized);
+    if (matched?.councilType && matched.councilType in COUNCIL_META) {
+      return matched.councilType as CouncilType;
+    }
+  }
+  const builtIn = SPECIALTY_COUNCIL_MAP.find((s) => s.name.toLowerCase() === normalized);
+  if (builtIn) return builtIn.councilType;
+  if (normalized.includes('psicol')) return CouncilType.CRP;
+  if (normalized.includes('psiquiat') || normalized.includes('medic') || normalized.includes('médic') || normalized.includes('pediatr') || normalized.includes('neurolog') || normalized.includes('cardiolog') || normalized.includes('dermatolog') || normalized.includes('ginecolog') || normalized.includes('ortoped')) {
+    return CouncilType.CRM;
+  }
+  if (normalized.includes('nutri')) return CouncilType.CRN;
+  if (normalized.includes('fisiot')) return CouncilType.CREFITO;
+  if (normalized.includes('fonoaud')) return CouncilType.CRFa;
+  if (normalized.includes('terapia ocupac')) return CouncilType.COFFITO;
+  if (normalized.includes('enferm')) return CouncilType.COREN;
+  return CouncilType.OUTRO;
+}
+
 export const AppointmentStatus = {
   SCHEDULED: 'SCHEDULED',
   CONFIRMED: 'CONFIRMED',

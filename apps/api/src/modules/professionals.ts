@@ -4,11 +4,13 @@ import type { AppDatabase } from '../db/database.ts';
 import { withTransaction } from '../db/database.ts';
 import { hashPassword } from '../lib/crypto.ts';
 import { recordAudit } from '../lib/audit.ts';
+import { checkCouncilRegistrationOnline } from '../lib/council-verification.ts';
 import { asyncRoute, authenticateSession, requirePermission, type AuthedRequest } from '../middleware/security.ts';
 import {
   AccountStatus,
   CouncilVerificationStatus,
   createUserSchema,
+  inferCouncilTypeFromSpecialty,
   updateProfessionalSchema,
   updateUserRolesSchema,
   UserRole,
@@ -27,13 +29,12 @@ function resolveCouncilVerification(params: {
   | { ok: true; status: CouncilVerificationStatus; evidence: string; specialty: string; councilType: string; councilNumber: string; councilUf: string }
   | { ok: false; error: string; code: string; details: Record<string, string[]> } {
   const specialty = (params.specialty || '').trim();
-  const councilType = (params.councilType || '').trim();
+  const councilType = (params.councilType || '').trim() || inferCouncilTypeFromSpecialty(specialty);
   const councilNumber = (params.councilNumber || '').trim();
   const councilUf = (params.councilUf || '').trim().toUpperCase();
 
   const details: Record<string, string[]> = {};
   if (specialty.length < 2) details.specialty = ['Informe a especialidade profissional.'];
-  if (councilType.length < 2) details.councilType = ['Informe o conselho profissional.'];
   if (!councilNumber || councilNumber.toLowerCase() === 'pendente' || councilNumber.length < 3) {
     details.councilNumber = ['Informe o número de registro no conselho.'];
   }
@@ -42,7 +43,7 @@ function resolveCouncilVerification(params: {
   if (Object.keys(details).length > 0) {
     return {
       ok: false,
-      error: 'Para atuar como Profissional de Saúde, preencha obrigatoriamente especialidade, conselho, número de registro e UF.',
+      error: 'Para atuar como Profissional de Saúde, preencha obrigatoriamente especialidade, número de registro e UF.',
       code: 'COUNCIL_FIELDS_REQUIRED',
       details,
     };
@@ -52,8 +53,8 @@ function resolveCouncilVerification(params: {
   if (params.councilIrregularAcknowledged) {
     const note = (params.councilIrregularNotes || '').trim();
     const baseMsg = check.valid
-      ? 'Gestor registrou ciência de situação não regular no conselho — alerta mantido até regularização.'
-      : `Gestor registrou ciência de registro pendente/fora do padrão (${check.error}) — alerta mantido até regularização.`;
+      ? 'O sistema não conseguiu validar o registro. Gestor marcou ciência para registrar mesmo assim e verificar com o profissional.'
+      : `O sistema não conseguiu validar o registro (${check.error}). Gestor marcou ciência para registrar mesmo assim e verificar com o profissional.`;
     return {
       ok: true,
       status: CouncilVerificationStatus.IRREGULAR_ACKNOWLEDGED,
@@ -68,9 +69,9 @@ function resolveCouncilVerification(params: {
   if (!check.valid) {
     return {
       ok: false,
-      error: `${check.error} Se o registro ainda não estiver regular, marque a caixa de ciência para salvar com alerta.`,
+      error: `O sistema não conseguiu validar o registro (${check.error}). Marque "Ciente, registrar mesmo assim e verificar com o profissional" para continuar.`,
       code: 'COUNCIL_INVALID_FORMAT',
-      details: { councilNumber: [check.error || 'Registro profissional inválido.'] },
+      details: { councilNumber: [check.error || 'O sistema não conseguiu validar o registro.'] },
     };
   }
 
@@ -136,6 +137,34 @@ export function createProfessionalsAndUsersRouter(db: AppDatabase): Router {
           active: Boolean(r.active),
         })),
       });
+    })
+  );
+
+  // Validar registro profissional junto ao conselho correspondente à especialidade
+  router.post(
+    '/professionals/validate-council',
+    requirePermission(db, 'professionals:read'),
+    asyncRoute(async (req: AuthedRequest, res) => {
+      const tenantId = req.auth!.tenantId!;
+      const specialty = typeof req.body?.specialty === 'string' ? req.body.specialty.trim() : '';
+      const councilType = typeof req.body?.councilType === 'string' ? req.body.councilType.trim() : '';
+      const councilNumber = typeof req.body?.councilNumber === 'string' ? req.body.councilNumber.trim() : '';
+      const councilUf = typeof req.body?.councilUf === 'string' ? req.body.councilUf.trim().toUpperCase() : '';
+
+      const customSpecialties = await db.queryAll<{ name: string; councilType: string | null }>(
+        'SELECT name, council_type AS "councilType" FROM specialties WHERE tenant_id = ? AND active = 1',
+        [tenantId]
+      );
+
+      const result = await checkCouncilRegistrationOnline({
+        specialty,
+        councilType: councilType || undefined,
+        councilNumber,
+        councilUf,
+        customSpecialties,
+      });
+
+      res.json(result);
     })
   );
 

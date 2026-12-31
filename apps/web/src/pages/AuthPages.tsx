@@ -1,12 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowUpRight,
   CheckCircle2,
   Clock,
   Eye,
   EyeOff,
   KeyRound,
-  ShieldCheck,
   Stethoscope,
   UserPlus,
 } from 'lucide-react';
@@ -14,9 +14,11 @@ import { api } from '../api/client.ts';
 import {
   BRAND_CONFIG,
   CouncilType,
+  inferCouncilTypeFromSpecialty,
   type AuthUserDTO,
 } from '@conectaclin/shared';
 import { Button, FormField, inputClassName, Modal } from '@conectaclin/ui';
+import { CouncilRegistrationFields, type SpecialtyOption } from '../components/CouncilRegistrationFields.tsx';
 import loginConnectTablet from '@/src/assets/images/login_connect_tablet_1794524276509.jpg';
 import loginConnectLaptop from '@/src/assets/images/login_connect_laptop_1794524276775.jpg';
 import loginConnectPhone from '@/src/assets/images/login_connect_phone_1794524277627.jpg';
@@ -139,6 +141,7 @@ export function AuthPages({ onAuthenticated }: AuthPagesProps) {
   const [cpf, setCpf] = useState('');
   const [insuranceInfo, setInsuranceInfo] = useState('Particular');
   const [clinicInsurances, setClinicInsurances] = useState<Array<{ id: string; name: string }>>([]);
+  const [clinicSpecialties, setClinicSpecialties] = useState<SpecialtyOption[]>([]);
   const [specialty, setSpecialty] = useState('');
   const [councilType, setCouncilType] = useState<string>(CouncilType.CRP);
   const [councilNumber, setCouncilNumber] = useState('');
@@ -146,7 +149,11 @@ export function AuthPages({ onAuthenticated }: AuthPagesProps) {
   const [regLoading, setRegLoading] = useState(false);
   const [regError, setRegError] = useState<string | null>(null);
   const [regFieldErrors, setRegFieldErrors] = useState<Record<string, string[]>>({});
-  const [pendingInfo, setPendingInfo] = useState<{ clinicName: string; verifyToken?: string } | null>(null);
+  const [pendingInfo, setPendingInfo] = useState<{
+    clinicName: string;
+    verifyToken?: string;
+    councilPendingMessage?: string | null;
+  } | null>(null);
 
   // Password reset modal
   const [resetOpen, setResetOpen] = useState(false);
@@ -179,6 +186,7 @@ export function AuthPages({ onAuthenticated }: AuthPagesProps) {
   useEffect(() => {
     if (!tenantId) {
       setClinicInsurances([]);
+      setClinicSpecialties([]);
       return;
     }
     setInsuranceInfo('Particular');
@@ -188,6 +196,12 @@ export function AuthPages({ onAuthenticated }: AuthPagesProps) {
       )
       .then((res) => setClinicInsurances(res.insurances || []))
       .catch(() => setClinicInsurances([]));
+    api
+      .get<{ specialties: SpecialtyOption[] }>(
+        `/api/v1/auth/public/clinics/${encodeURIComponent(tenantId)}/specialties`
+      )
+      .then((res) => setClinicSpecialties(res.specialties || []))
+      .catch(() => setClinicSpecialties([]));
   }, [tenantId]);
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -258,9 +272,16 @@ export function AuthPages({ onAuthenticated }: AuthPagesProps) {
     setRegFieldErrors({});
     setRegLoading(true);
     try {
+      const inferredCouncil = inferCouncilTypeFromSpecialty(specialty, clinicSpecialties);
       const res = await api.post<{
         clinicName: string;
         devEmailVerificationToken?: string;
+        councilValidation?: {
+          validated: boolean;
+          status: string;
+          message: string;
+          pendingMessage?: string | null;
+        } | null;
       }>('/api/v1/auth/register', {
         userType,
         tenantId,
@@ -272,7 +293,7 @@ export function AuthPages({ onAuthenticated }: AuthPagesProps) {
         cpf: cpf || undefined,
         insuranceInfo: userType === 'PATIENT' ? insuranceInfo || 'Particular' : undefined,
         specialty: userType === 'PROFESSIONAL' ? specialty : undefined,
-        councilType: userType === 'PROFESSIONAL' ? councilType : undefined,
+        councilType: userType === 'PROFESSIONAL' ? inferredCouncil : undefined,
         councilNumber: userType === 'PROFESSIONAL' ? councilNumber : undefined,
         councilUf: userType === 'PROFESSIONAL' ? councilUf : undefined,
       });
@@ -281,9 +302,16 @@ export function AuthPages({ onAuthenticated }: AuthPagesProps) {
         await api.post('/api/v1/auth/verify-email', { token: res.devEmailVerificationToken }).catch(() => {});
       }
 
+      const councilPendingMessage =
+        userType === 'PROFESSIONAL' && res.councilValidation && !res.councilValidation.validated
+          ? res.councilValidation.pendingMessage ||
+            `Seu registro não pode ser validado pelo sistema e aparecerá como pendente para a gestão da ${res.clinicName}. Verifique se está regular e fale com a gestão.`
+          : null;
+
       setPendingInfo({
         clinicName: res.clinicName,
         verifyToken: res.devEmailVerificationToken,
+        councilPendingMessage,
       });
       setMode('pending');
     } catch (err: unknown) {
@@ -705,74 +733,27 @@ export function AuthPages({ onAuthenticated }: AuthPagesProps) {
                     </FormField>
                   </div>
                 ) : (
-                  <div className="p-4 rounded-xl bg-white/75 border border-[#DCE2DE] space-y-3">
-                    <p className="text-xs font-semibold text-[#124F54] flex items-center gap-1.5">
-                      <ShieldCheck className="w-4 h-4" />
-                      <span>Identificação Profissional (conferida manualmente pelo Gestor)</span>
-                    </p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <FormField label="Especialidade" required error={regFieldErrors.specialty?.[0]}>
-                        <input
-                          type="text"
-                          required
-                          value={specialty}
-                          onChange={(e) => {
-                            setSpecialty(e.target.value);
-                            clearFieldError('specialty');
-                          }}
-                          className={loginInputClassName}
-                          placeholder="Ex: Psicologia, Nutrição..."
-                        />
-                      </FormField>
-                      <FormField label="Conselho profissional" required error={regFieldErrors.councilType?.[0]}>
-                        <select
-                          value={councilType}
-                          onChange={(e) => {
-                            setCouncilType(e.target.value);
-                            clearFieldError('councilType');
-                          }}
-                          className={loginInputClassName}
-                        >
-                          {Object.values(CouncilType).map((ct) => (
-                            <option key={ct} value={ct}>
-                              {ct}
-                            </option>
-                          ))}
-                        </select>
-                      </FormField>
-                    </div>
-                    <div className="grid grid-cols-3 gap-3">
-                      <div className="col-span-2">
-                        <FormField label="Número de registro" required error={regFieldErrors.councilNumber?.[0]}>
-                          <input
-                            type="text"
-                            required
-                            value={councilNumber}
-                            onChange={(e) => {
-                              setCouncilNumber(e.target.value);
-                              clearFieldError('councilNumber');
-                            }}
-                            className={`${loginInputClassName} font-mono`}
-                            placeholder="Ex: 06/123456"
-                          />
-                        </FormField>
-                      </div>
-                      <FormField label="UF" required error={regFieldErrors.councilUf?.[0]}>
-                        <input
-                          type="text"
-                          required
-                          maxLength={2}
-                          value={councilUf}
-                          onChange={(e) => {
-                            setCouncilUf(e.target.value.toUpperCase());
-                            clearFieldError('councilUf');
-                          }}
-                          className={`${loginInputClassName} uppercase font-mono`}
-                          placeholder="SP"
-                        />
-                      </FormField>
-                    </div>
-                  </div>
+                  <CouncilRegistrationFields
+                    mode="self-register"
+                    title="Validação de Registro Profissional"
+                    tenantId={tenantId}
+                    clinicName={clinics.find((c) => c.id === tenantId)?.fantasyName}
+                    specialties={clinicSpecialties}
+                    specialty={specialty}
+                    councilType={councilType}
+                    councilNumber={councilNumber}
+                    councilUf={councilUf}
+                    fieldErrors={regFieldErrors}
+                    inputCls={loginInputClassName}
+                    selectCls={loginInputClassName}
+                    onClearFieldError={clearFieldError}
+                    onChange={(patch) => {
+                      if (patch.specialty !== undefined) setSpecialty(patch.specialty);
+                      if (patch.councilType !== undefined) setCouncilType(patch.councilType);
+                      if (patch.councilNumber !== undefined) setCouncilNumber(patch.councilNumber);
+                      if (patch.councilUf !== undefined) setCouncilUf(patch.councilUf);
+                    }}
+                  />
                 )}
 
                 <Button
@@ -813,6 +794,12 @@ export function AuthPages({ onAuthenticated }: AuthPagesProps) {
                   Sua solicitação vinculada à <strong>{pendingInfo?.clinicName}</strong> foi registrada com segurança.
                   Por política da plataforma, contas pendentes não acessam funcionalidades protegidas até a validação administrativa.
                 </p>
+                {pendingInfo?.councilPendingMessage && (
+                  <div className="p-3.5 rounded-xl bg-[#FFFDF8] border border-[#EFE2C6] text-xs text-[#7D5718] flex items-start gap-2 text-left">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#C58A32]" />
+                    <span>{pendingInfo.councilPendingMessage}</span>
+                  </div>
+                )}
                 <div className="p-3.5 rounded-xl bg-[#F3F9F6] border border-[#D8EAE1] text-xs text-[#1A2623] flex items-center justify-center gap-2">
                   <CheckCircle2 className="w-4 h-4 text-[#388D72]" />
                   <span>Você será notificado assim que a equipe aprovar seu acesso.</span>

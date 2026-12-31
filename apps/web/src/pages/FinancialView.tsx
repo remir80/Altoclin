@@ -372,6 +372,31 @@ export function FinancialView({
                   Adicionar dos 5 planos mais conhecidos:
                 </span>
                 <div className="flex flex-wrap gap-1.5">
+                  {missingTop.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          for (const plan of missingTop) {
+                            await api.post('/api/v1/financial/insurances', {
+                              name: plan.name,
+                              code: plan.code,
+                              notes: plan.notes,
+                              active: true,
+                            });
+                          }
+                          onToast('Os 5 principais planos de saúde foram adicionados.');
+                          await loadInsurances();
+                        } catch (err: unknown) {
+                          onToast(err instanceof Error ? err.message : 'Erro ao adicionar convênios.', 'error');
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[#134E52] text-white hover:bg-[#0E3C3F] transition-colors cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>Adicionar todos ({missingTop.length})</span>
+                    </button>
+                  )}
                   {missingTop.map((plan) => (
                     <button
                       key={plan.name}

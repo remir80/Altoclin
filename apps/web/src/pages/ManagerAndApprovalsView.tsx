@@ -28,11 +28,11 @@ import {
 } from 'lucide-react';
 import { api } from '../api/client.ts';
 import {
-  BRAZILIAN_UFS,
   CouncilType,
   formatCurrencyBRL,
   formatDateBR,
   formatDateTimeBR,
+  inferCouncilTypeFromSpecialty,
   ROLE_LABELS,
   selfRegisterSchema,
   UserRole,
@@ -45,6 +45,7 @@ import {
 } from '@conectaclin/shared';
 import { Button, ConfirmDialog, EmptyState, FormField, inputClassName, Modal, selectClassName, StatusIndicator } from '@conectaclin/ui';
 import { ImageUploadField } from '../components/ImageUploadField.tsx';
+import { CouncilRegistrationFields } from '../components/CouncilRegistrationFields.tsx';
 
 export type ManagerSection =
   | 'dashboard'
@@ -591,14 +592,15 @@ export function ManagerAndApprovalsView({
     e.preventDefault();
     if (!editProfTarget) return;
     setEditProfError(null);
+    const inferredCouncil = inferCouncilTypeFromSpecialty(editProfForm.specialty, overview?.specialties);
     const check = validateCouncilRegistration(
-      editProfForm.councilType,
+      inferredCouncil,
       editProfForm.councilNumber,
       editProfForm.councilUf
     );
     if (!check.valid && !editProfForm.councilIrregularAcknowledged) {
       setEditProfError(
-        `${check.error} Caso o registro não esteja regular no conselho, marque a caixa de ciência abaixo para salvar com alerta.`
+        `O sistema não conseguiu validar o registro (${check.error}). Marque "Ciente, registrar mesmo assim e verificar com o profissional" para continuar.`
       );
       return;
     }
@@ -609,7 +611,7 @@ export function ManagerAndApprovalsView({
         email: editProfForm.email.trim() || undefined,
         phone: editProfForm.phone.trim() || null,
         specialty: editProfForm.specialty.trim(),
-        councilType: editProfForm.councilType,
+        councilType: inferredCouncil,
         councilNumber: editProfForm.councilNumber.trim(),
         councilUf: editProfForm.councilUf.trim().toUpperCase(),
         councilIrregularAcknowledged: editProfForm.councilIrregularAcknowledged,
@@ -682,6 +684,7 @@ export function ManagerAndApprovalsView({
     setProfError(null);
     setProfFieldErrors({});
 
+    const inferredCouncil = inferCouncilTypeFromSpecialty(profForm.specialty, overview?.specialties);
     const parsed = selfRegisterSchema.safeParse({
       userType: 'PROFESSIONAL',
       tenantId: overview?.clinic.id || 'clinic',
@@ -690,7 +693,7 @@ export function ManagerAndApprovalsView({
       email: profForm.email,
       password: profForm.password,
       specialty: profForm.specialty,
-      councilType: profForm.councilType,
+      councilType: inferredCouncil,
       councilNumber: profForm.councilNumber,
       councilUf: profForm.councilUf,
     });
@@ -702,14 +705,14 @@ export function ManagerAndApprovalsView({
     }
 
     const councilCheck = validateCouncilRegistration(
-      profForm.councilType,
+      inferredCouncil,
       profForm.councilNumber,
       profForm.councilUf
     );
     if (!councilCheck.valid && !profForm.councilIrregularAcknowledged) {
-      setProfFieldErrors({ councilNumber: [councilCheck.error || 'Registro profissional inválido.'] });
+      setProfFieldErrors({ councilNumber: [councilCheck.error || 'O sistema não conseguiu validar o registro.'] });
       setProfError(
-        `${councilCheck.error} Se o registro ainda não estiver regular, marque a caixa de ciência para cadastrar com alerta.`
+        `O sistema não conseguiu validar o registro (${councilCheck.error}). Marque "Ciente, registrar mesmo assim e verificar com o profissional" para continuar.`
       );
       return;
     }
@@ -723,7 +726,7 @@ export function ManagerAndApprovalsView({
         phone: profForm.phone.trim(),
         roles: [UserRole.PROFESSIONAL],
         specialty: profForm.specialty.trim(),
-        councilType: profForm.councilType,
+        councilType: inferredCouncil,
         councilNumber: profForm.councilNumber.trim(),
         councilUf: profForm.councilUf.trim().toUpperCase(),
         councilIrregularAcknowledged: profForm.councilIrregularAcknowledged,
@@ -797,26 +800,28 @@ export function ManagerAndApprovalsView({
     setEditRolesError(null);
 
     const wantsProf = editRolesForm.roles.includes(UserRole.PROFESSIONAL);
+    const inferredRoleCouncil = wantsProf
+      ? inferCouncilTypeFromSpecialty(editRolesForm.specialty, overview?.specialties)
+      : CouncilType.OUTRO;
     if (wantsProf) {
       if (
         editRolesForm.specialty.trim().length < 2 ||
-        editRolesForm.councilType.trim().length < 2 ||
         editRolesForm.councilNumber.trim().length < 3 ||
         editRolesForm.councilUf.trim().length !== 2
       ) {
         setEditRolesError(
-          'Para adicionar ou manter a função de Profissional de Saúde, preencha obrigatoriamente especialidade, conselho, número de registro e UF.'
+          'Para adicionar ou manter a função de Profissional de Saúde, preencha obrigatoriamente especialidade, número de registro e UF.'
         );
         return;
       }
       const check = validateCouncilRegistration(
-        editRolesForm.councilType,
+        inferredRoleCouncil,
         editRolesForm.councilNumber,
         editRolesForm.councilUf
       );
       if (!check.valid && !editRolesForm.councilIrregularAcknowledged) {
         setEditRolesError(
-          `${check.error} Se o registro ainda não estiver regular no conselho, marque a caixa de ciência abaixo para salvar com alerta.`
+          `O sistema não conseguiu validar o registro (${check.error}). Marque "Ciente, registrar mesmo assim e verificar com o profissional" para continuar.`
         );
         return;
       }
@@ -829,7 +834,7 @@ export function ManagerAndApprovalsView({
         ...(wantsProf
           ? {
               specialty: editRolesForm.specialty.trim(),
-              councilType: editRolesForm.councilType.trim(),
+              councilType: inferredRoleCouncil,
               councilNumber: editRolesForm.councilNumber.trim(),
               councilUf: editRolesForm.councilUf.trim().toUpperCase(),
               councilIrregularAcknowledged: editRolesForm.councilIrregularAcknowledged,
@@ -1186,108 +1191,31 @@ export function ManagerAndApprovalsView({
             ))}
           </div>
         </FormField>
-        {newUserForm.roles.includes(UserRole.PROFESSIONAL) && (() => {
-          const check = validateCouncilRegistration(
-            newUserForm.councilType,
-            newUserForm.councilNumber,
-            newUserForm.councilUf
-          );
-          return (
-            <div className="p-4 rounded-xl bg-[#F8FAF9] border border-[#E3EAE6] space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <FormField label="Especialidade" required>
-                  <input
-                    type="text"
-                    required
-                    value={newUserForm.specialty}
-                    onChange={(e) => setNewUserForm({ ...newUserForm, specialty: e.target.value })}
-                    className={inputClassName}
-                    placeholder="Ex: Fonoaudiologia, Psicologia..."
-                  />
-                </FormField>
-                <FormField label="Conselho profissional" required>
-                  <select
-                    required
-                    value={newUserForm.councilType}
-                    onChange={(e) => setNewUserForm({ ...newUserForm, councilType: e.target.value })}
-                    className={selectClassName}
-                  >
-                    {Object.values(CouncilType).map((ct) => (
-                      <option key={ct} value={ct}>
-                        {ct}
-                      </option>
-                    ))}
-                  </select>
-                </FormField>
-              </div>
-              <div className="grid grid-cols-3 gap-3">
-                <div className="col-span-2">
-                  <FormField
-                    label="Número de registro"
-                    required
-                    error={
-                      newUserForm.councilNumber.trim().length > 0 && !check.valid
-                        ? check.error
-                        : undefined
-                    }
-                  >
-                    <input
-                      type="text"
-                      required
-                      value={newUserForm.councilNumber}
-                      onChange={(e) => setNewUserForm({ ...newUserForm, councilNumber: e.target.value })}
-                      className={`${inputClassName} font-mono`}
-                      placeholder="Ex: 2-12345 ou 06/123456"
-                    />
-                  </FormField>
-                </div>
-                <FormField label="UF" required>
-                  <select
-                    required
-                    value={newUserForm.councilUf}
-                    onChange={(e) => setNewUserForm({ ...newUserForm, councilUf: e.target.value })}
-                    className={`${selectClassName} font-mono`}
-                  >
-                    {BRAZILIAN_UFS.map((uf) => (
-                      <option key={uf} value={uf}>
-                        {uf}
-                      </option>
-                    ))}
-                  </select>
-                </FormField>
-              </div>
-              <div className="p-3 rounded-xl bg-[#FFFDF8] border border-[#EFE2C6] space-y-2.5">
-                <label className="flex items-start gap-2.5 text-xs text-[#7D5718] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={newUserForm.councilIrregularAcknowledged}
-                    onChange={(e) =>
-                      setNewUserForm({
-                        ...newUserForm,
-                        councilIrregularAcknowledged: e.target.checked,
-                      })
-                    }
-                    className="mt-0.5 rounded border-[#D8C29B]"
-                  />
-                  <span>
-                    <strong>Registro ainda não está regular/validado no conselho</strong> — estou ciente e quero salvar com um alerta visível no cadastro até a regularização.
-                  </span>
-                </label>
-                {newUserForm.councilIrregularAcknowledged && (
-                  <input
-                    type="text"
-                    value={newUserForm.councilIrregularNotes}
-                    onChange={(e) =>
-                      setNewUserForm({ ...newUserForm, councilIrregularNotes: e.target.value })
-                    }
-                    placeholder="Observação opcional (ex.: aguardando renovação da carteira)..."
-                    className={inputClassName}
-                  />
-                )}
-              </div>
-            </div>
-          );
-        })()}
+        {newUserForm.roles.includes(UserRole.PROFESSIONAL) && (
+          <CouncilRegistrationFields
+            mode="manager"
+            specialties={overview?.specialties || []}
+            specialty={newUserForm.specialty}
+            councilType={newUserForm.councilType}
+            councilNumber={newUserForm.councilNumber}
+            councilUf={newUserForm.councilUf}
+            acknowledged={newUserForm.councilIrregularAcknowledged}
+            notes={newUserForm.councilIrregularNotes}
+            onChange={(patch) =>
+              setNewUserForm((prev) => ({
+                ...prev,
+                ...(patch.specialty !== undefined ? { specialty: patch.specialty } : {}),
+                ...(patch.councilType !== undefined ? { councilType: patch.councilType } : {}),
+                ...(patch.councilNumber !== undefined ? { councilNumber: patch.councilNumber } : {}),
+                ...(patch.councilUf !== undefined ? { councilUf: patch.councilUf } : {}),
+                ...(patch.acknowledged !== undefined
+                  ? { councilIrregularAcknowledged: patch.acknowledged }
+                  : {}),
+                ...(patch.notes !== undefined ? { councilIrregularNotes: patch.notes } : {}),
+              }))
+            }
+          />
+        )}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="secondary" onClick={() => setNewUserOpen(false)}>
             Cancelar
@@ -1368,136 +1296,31 @@ export function ManagerAndApprovalsView({
           </div>
         )}
 
-        {editRolesForm.roles.includes(UserRole.PROFESSIONAL) && (() => {
-          const check = validateCouncilRegistration(
-            editRolesForm.councilType,
-            editRolesForm.councilNumber,
-            editRolesForm.councilUf
-          );
-          return (
-            <div className="p-4 rounded-xl bg-[#F8FAF9] border border-[#E3EAE6] space-y-3">
-              <div className="flex items-start gap-2 text-xs text-[#134E52]">
-                <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" />
-                <div>
-                  <p className="font-semibold">Registro Profissional Obrigatório</p>
-                  <p className="text-[#68756F] mt-0.5">
-                    Para usar a função de Profissional de Saúde, informe especialidade, conselho, número e UF.
-                  </p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <FormField label="Especialidade" required>
-                  <input
-                    type="text"
-                    required
-                    list="edit-roles-specialties"
-                    value={editRolesForm.specialty}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      const match = (overview?.specialties || []).find(
-                        (s) => s.name.toLowerCase() === val.toLowerCase()
-                      );
-                      setEditRolesForm({
-                        ...editRolesForm,
-                        specialty: val,
-                        councilType: match?.councilType || editRolesForm.councilType,
-                      });
-                    }}
-                    className={inputClassName}
-                    placeholder="Ex: Fonoaudiologia, Psicologia..."
-                  />
-                  <datalist id="edit-roles-specialties">
-                    {(overview?.specialties || []).map((s) => (
-                      <option key={s.id} value={s.name} />
-                    ))}
-                  </datalist>
-                </FormField>
-                <FormField label="Conselho profissional" required>
-                  <select
-                    required
-                    value={editRolesForm.councilType}
-                    onChange={(e) => setEditRolesForm({ ...editRolesForm, councilType: e.target.value })}
-                    className={selectClassName}
-                  >
-                    {Object.values(CouncilType).map((ct) => (
-                      <option key={ct} value={ct}>
-                        {ct}
-                      </option>
-                    ))}
-                  </select>
-                </FormField>
-              </div>
-
-              <div className="grid grid-cols-3 gap-3">
-                <div className="col-span-2">
-                  <FormField
-                    label="Número de registro"
-                    required
-                    error={
-                      editRolesForm.councilNumber.trim().length > 0 && !check.valid
-                        ? check.error
-                        : undefined
-                    }
-                  >
-                    <input
-                      type="text"
-                      required
-                      value={editRolesForm.councilNumber}
-                      onChange={(e) => setEditRolesForm({ ...editRolesForm, councilNumber: e.target.value })}
-                      className={`${inputClassName} font-mono`}
-                      placeholder="Ex: 2-12345 ou 06/123456"
-                    />
-                  </FormField>
-                </div>
-                <FormField label="UF" required>
-                  <select
-                    required
-                    value={editRolesForm.councilUf}
-                    onChange={(e) => setEditRolesForm({ ...editRolesForm, councilUf: e.target.value })}
-                    className={`${selectClassName} font-mono`}
-                  >
-                    {BRAZILIAN_UFS.map((uf) => (
-                      <option key={uf} value={uf}>
-                        {uf}
-                      </option>
-                    ))}
-                  </select>
-                </FormField>
-              </div>
-
-              <div className="p-3 rounded-xl bg-[#FFFDF8] border border-[#EFE2C6] space-y-2.5">
-                <label className="flex items-start gap-2.5 text-xs text-[#7D5718] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={editRolesForm.councilIrregularAcknowledged}
-                    onChange={(e) =>
-                      setEditRolesForm({
-                        ...editRolesForm,
-                        councilIrregularAcknowledged: e.target.checked,
-                      })
-                    }
-                    className="mt-0.5 rounded border-[#D8C29B]"
-                  />
-                  <span>
-                    <strong>Registro ainda não está regular/validado no conselho</strong> — estou ciente e quero salvar com um alerta visível no cadastro até a regularização.
-                  </span>
-                </label>
-                {editRolesForm.councilIrregularAcknowledged && (
-                  <input
-                    type="text"
-                    value={editRolesForm.councilIrregularNotes}
-                    onChange={(e) =>
-                      setEditRolesForm({ ...editRolesForm, councilIrregularNotes: e.target.value })
-                    }
-                    placeholder="Observação opcional (ex.: aguardando renovação da carteira CRFa)..."
-                    className={inputClassName}
-                  />
-                )}
-              </div>
-            </div>
-          );
-        })()}
+        {editRolesForm.roles.includes(UserRole.PROFESSIONAL) && (
+          <CouncilRegistrationFields
+            mode="manager"
+            specialties={overview?.specialties || []}
+            specialty={editRolesForm.specialty}
+            councilType={editRolesForm.councilType}
+            councilNumber={editRolesForm.councilNumber}
+            councilUf={editRolesForm.councilUf}
+            acknowledged={editRolesForm.councilIrregularAcknowledged}
+            notes={editRolesForm.councilIrregularNotes}
+            onChange={(patch) =>
+              setEditRolesForm((prev) => ({
+                ...prev,
+                ...(patch.specialty !== undefined ? { specialty: patch.specialty } : {}),
+                ...(patch.councilType !== undefined ? { councilType: patch.councilType } : {}),
+                ...(patch.councilNumber !== undefined ? { councilNumber: patch.councilNumber } : {}),
+                ...(patch.councilUf !== undefined ? { councilUf: patch.councilUf } : {}),
+                ...(patch.acknowledged !== undefined
+                  ? { councilIrregularAcknowledged: patch.acknowledged }
+                  : {}),
+                ...(patch.notes !== undefined ? { councilIrregularNotes: patch.notes } : {}),
+              }))
+            }
+          />
+        )}
 
         <div className="flex justify-end gap-2 pt-2">
           <Button type="button" variant="secondary" onClick={() => setEditRolesTarget(null)}>
@@ -2444,6 +2267,101 @@ export function ManagerAndApprovalsView({
     );
   }
 
+  const editProfModal = (
+    <Modal
+      open={Boolean(editProfTarget)}
+      onClose={() => setEditProfTarget(null)}
+      title="Editar Profissional"
+      subtitle={editProfTarget ? `${editProfTarget.fullName} · ${editProfTarget.councilType}/${editProfTarget.councilUf} ${editProfTarget.councilNumber}` : undefined}
+      maxWidth="md"
+    >
+      <form onSubmit={handleSaveEditProfessional} className="space-y-4">
+        {editProfError && (
+          <div className="p-3 rounded-xl bg-[#FDF2F2] border border-[#F3D1D1] text-xs text-[#B84141]">
+            {editProfError}
+          </div>
+        )}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <FormField label="Nome completo" required>
+            <input
+              required
+              value={editProfForm.fullName}
+              onChange={(e) => setEditProfForm({ ...editProfForm, fullName: e.target.value })}
+              className={inputClassName}
+            />
+          </FormField>
+          <FormField label="Telefone / WhatsApp">
+            <input
+              value={editProfForm.phone}
+              onChange={(e) => setEditProfForm({ ...editProfForm, phone: e.target.value })}
+              className={inputClassName}
+            />
+          </FormField>
+        </div>
+        <FormField label="E-mail" required>
+          <input
+            type="email"
+            required
+            value={editProfForm.email}
+            onChange={(e) => setEditProfForm({ ...editProfForm, email: e.target.value })}
+            className={inputClassName}
+          />
+        </FormField>
+        <CouncilRegistrationFields
+          mode="manager"
+          specialties={overview?.specialties || []}
+          specialty={editProfForm.specialty}
+          councilType={editProfForm.councilType}
+          councilNumber={editProfForm.councilNumber}
+          councilUf={editProfForm.councilUf}
+          acknowledged={editProfForm.councilIrregularAcknowledged}
+          notes={editProfForm.councilIrregularNotes}
+          onChange={(patch) =>
+            setEditProfForm((prev) => ({
+              ...prev,
+              ...(patch.specialty !== undefined ? { specialty: patch.specialty } : {}),
+              ...(patch.councilType !== undefined ? { councilType: patch.councilType } : {}),
+              ...(patch.councilNumber !== undefined ? { councilNumber: patch.councilNumber } : {}),
+              ...(patch.councilUf !== undefined ? { councilUf: patch.councilUf } : {}),
+              ...(patch.acknowledged !== undefined
+                ? { councilIrregularAcknowledged: patch.acknowledged }
+                : {}),
+              ...(patch.notes !== undefined ? { councilIrregularNotes: patch.notes } : {}),
+            }))
+          }
+        />
+        <label className="flex items-center gap-2 text-xs text-[#26332E] cursor-pointer">
+          <input
+            type="checkbox"
+            checked={editProfForm.active}
+            onChange={(e) => setEditProfForm({ ...editProfForm, active: e.target.checked })}
+          />
+          <span>Profissional ativo na clínica</span>
+        </label>
+        <div className="flex justify-end gap-2 pt-2">
+          <Button type="button" variant="secondary" onClick={() => setEditProfTarget(null)}>
+            Cancelar
+          </Button>
+          <Button type="submit" loading={savingEditProf}>
+            Salvar alterações
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+
+  const deleteProfDialog = (
+    <ConfirmDialog
+      open={Boolean(deleteProfTarget)}
+      onClose={() => setDeleteProfTarget(null)}
+      onConfirm={handleDeleteProfessional}
+      loading={deletingProf}
+      title="Excluir Profissional"
+      description={`Deseja excluir "${deleteProfTarget?.fullName}" do corpo clínico? Se houver agendamentos, prontuários ou lançamentos vinculados, o sistema impedirá a exclusão para preservar o histórico e recomendará desativar o cadastro.`}
+      confirmLabel="Excluir profissional"
+    />
+  );
+
   // ==================== PROFISSIONAIS (LISTA COMPLETA) ====================
   if (section === 'professionals') {
     const filteredProfs = professionals.filter(
@@ -2561,170 +2479,8 @@ export function ManagerAndApprovalsView({
           </div>
         )}
 
-        {/* Edit Professional Modal */}
-        <Modal
-          open={Boolean(editProfTarget)}
-          onClose={() => setEditProfTarget(null)}
-          title="Editar Profissional"
-          subtitle={editProfTarget ? `${editProfTarget.fullName} · ${editProfTarget.councilType}/${editProfTarget.councilUf} ${editProfTarget.councilNumber}` : undefined}
-          maxWidth="md"
-        >
-          <form onSubmit={handleSaveEditProfessional} className="space-y-4">
-            {editProfError && (
-              <div className="p-3 rounded-xl bg-[#FDF2F2] border border-[#F3D1D1] text-xs text-[#B84141]">
-                {editProfError}
-              </div>
-            )}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <FormField label="Nome completo" required>
-                <input
-                  required
-                  value={editProfForm.fullName}
-                  onChange={(e) => setEditProfForm({ ...editProfForm, fullName: e.target.value })}
-                  className={inputClassName}
-                />
-              </FormField>
-              <FormField label="Telefone / WhatsApp">
-                <input
-                  value={editProfForm.phone}
-                  onChange={(e) => setEditProfForm({ ...editProfForm, phone: e.target.value })}
-                  className={inputClassName}
-                />
-              </FormField>
-            </div>
-            <FormField label="E-mail" required>
-              <input
-                type="email"
-                required
-                value={editProfForm.email}
-                onChange={(e) => setEditProfForm({ ...editProfForm, email: e.target.value })}
-                className={inputClassName}
-              />
-            </FormField>
-            <div className="p-4 rounded-xl bg-[#F8FAF9] border border-[#E3EAE6] space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <FormField label="Especialidade" required>
-                  <input
-                    required
-                    list="edit-prof-specialties"
-                    value={editProfForm.specialty}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      const match = (overview?.specialties || []).find(
-                        (s) => s.name.toLowerCase() === val.toLowerCase()
-                      );
-                      setEditProfForm({
-                        ...editProfForm,
-                        specialty: val,
-                        councilType: match?.councilType || editProfForm.councilType,
-                      });
-                    }}
-                    className={inputClassName}
-                  />
-                  <datalist id="edit-prof-specialties">
-                    {(overview?.specialties || []).map((s) => (
-                      <option key={s.id} value={s.name} />
-                    ))}
-                  </datalist>
-                </FormField>
-                <FormField label="Conselho profissional" required>
-                  <select
-                    value={editProfForm.councilType}
-                    onChange={(e) => setEditProfForm({ ...editProfForm, councilType: e.target.value })}
-                    className={selectClassName}
-                  >
-                    {Object.values(CouncilType).map((ct) => (
-                      <option key={ct} value={ct}>
-                        {ct}
-                      </option>
-                    ))}
-                  </select>
-                </FormField>
-              </div>
-              <div className="grid grid-cols-3 gap-3">
-                <div className="col-span-2">
-                  <FormField label="Número de registro" required>
-                    <input
-                      required
-                      value={editProfForm.councilNumber}
-                      onChange={(e) => setEditProfForm({ ...editProfForm, councilNumber: e.target.value })}
-                      className={`${inputClassName} font-mono`}
-                    />
-                  </FormField>
-                </div>
-                <FormField label="UF" required>
-                  <select
-                    value={editProfForm.councilUf}
-                    onChange={(e) => setEditProfForm({ ...editProfForm, councilUf: e.target.value })}
-                    className={`${selectClassName} font-mono`}
-                  >
-                    {BRAZILIAN_UFS.map((uf) => (
-                      <option key={uf} value={uf}>
-                        {uf}
-                      </option>
-                    ))}
-                  </select>
-                </FormField>
-              </div>
-              <div className="p-3 rounded-xl bg-[#FFFDF8] border border-[#EFE2C6] space-y-2">
-                <label className="flex items-start gap-2.5 text-xs text-[#7D5718] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={editProfForm.councilIrregularAcknowledged}
-                    onChange={(e) =>
-                      setEditProfForm({
-                        ...editProfForm,
-                        councilIrregularAcknowledged: e.target.checked,
-                      })
-                    }
-                    className="mt-0.5 rounded border-[#D8C29B]"
-                  />
-                  <span>
-                    <strong>Registro ainda não está regular/validado no conselho</strong> — estou ciente e quero manter o alerta até a regularização.
-                  </span>
-                </label>
-                {editProfForm.councilIrregularAcknowledged && (
-                  <input
-                    type="text"
-                    value={editProfForm.councilIrregularNotes}
-                    onChange={(e) =>
-                      setEditProfForm({ ...editProfForm, councilIrregularNotes: e.target.value })
-                    }
-                    placeholder="Observação opcional sobre a pendência no conselho..."
-                    className={inputClassName}
-                  />
-                )}
-              </div>
-            </div>
-            <label className="flex items-center gap-2 text-xs text-[#26332E] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={editProfForm.active}
-                onChange={(e) => setEditProfForm({ ...editProfForm, active: e.target.checked })}
-              />
-              <span>Profissional ativo na clínica</span>
-            </label>
-            <div className="flex justify-end gap-2 pt-2">
-              <Button type="button" variant="secondary" onClick={() => setEditProfTarget(null)}>
-                Cancelar
-              </Button>
-              <Button type="submit" loading={savingEditProf}>
-                Salvar alterações
-              </Button>
-            </div>
-          </form>
-        </Modal>
-
-        {/* Delete Professional Confirm */}
-        <ConfirmDialog
-          open={Boolean(deleteProfTarget)}
-          onClose={() => setDeleteProfTarget(null)}
-          onConfirm={handleDeleteProfessional}
-          loading={deletingProf}
-          title="Excluir Profissional"
-          description={`Deseja excluir "${deleteProfTarget?.fullName}" do corpo clínico? Se houver agendamentos, prontuários ou lançamentos vinculados, o sistema impedirá a exclusão para preservar o histórico e recomendará desativar o cadastro.`}
-          confirmLabel="Excluir profissional"
-        />
+        {editProfModal}
+        {deleteProfDialog}
       </div>
     );
   }
@@ -2937,135 +2693,34 @@ export function ManagerAndApprovalsView({
             </FormField>
           </div>
 
-          <div className="p-4 rounded-xl bg-[#F8FAF9] border border-[#E3EAE6] space-y-3">
-            <p className="text-xs font-semibold text-[#134E52] flex items-center gap-1.5">
-              <ShieldCheck className="w-4 h-4" />
-              <span>Identificação Profissional (conferida pelo Gestor)</span>
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="block text-xs font-medium text-[#26332E]">
-                    Especialidade<span className="text-[#C45151] ml-0.5">*</span>
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => openNewSpecialtyModal(true)}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#134E52] hover:text-[#388D72] transition-colors cursor-pointer"
-                  >
-                    <Plus className="w-3 h-3" />
-                    <span>Nova especialização</span>
-                  </button>
-                </div>
-                <select
-                  required
-                  value={profForm.specialty}
-                  onChange={(e) => {
-                    const selectedName = e.target.value;
-                    if (selectedName === '__new__') {
-                      openNewSpecialtyModal(true);
-                      return;
-                    }
-                    const matched = (overview?.specialties || []).find((s) => s.name === selectedName);
-                    setProfForm({
-                      ...profForm,
-                      specialty: selectedName,
-                      councilType: matched?.councilType ? matched.councilType : profForm.councilType,
-                    });
-                    clearProfFieldError('specialty');
-                    if (matched?.councilType) {
-                      clearProfFieldError('councilType');
-                    }
-                  }}
-                  className={selectClassName}
-                >
-                  <option value="">Selecione a especialização...</option>
-                  {(overview?.specialties || [])
-                    .filter((s) => (s.active === undefined ? true : Boolean(s.active)) || s.name === profForm.specialty)
-                    .map((s) => (
-                      <option key={s.id} value={s.name}>
-                        {s.councilType ? `${s.name} (${s.councilType})` : s.name}
-                      </option>
-                    ))}
-                  <option value="__new__">+ Cadastrar nova especialização...</option>
-                </select>
-                {profFieldErrors.specialty?.[0] && (
-                  <p className="text-xs text-[#C45151]">{profFieldErrors.specialty[0]}</p>
-                )}
-              </div>
-              <FormField label="Conselho profissional" required error={profFieldErrors.councilType?.[0]}>
-                <select
-                  value={profForm.councilType}
-                  onChange={(e) => {
-                    setProfForm({ ...profForm, councilType: e.target.value });
-                    clearProfFieldError('councilType');
-                  }}
-                  className={selectClassName}
-                >
-                  {Object.values(CouncilType).map((ct) => (
-                    <option key={ct} value={ct}>
-                      {ct}
-                    </option>
-                  ))}
-                </select>
-              </FormField>
-            </div>
-            <div className="grid grid-cols-3 gap-3">
-              <div className="col-span-2">
-                <FormField label="Número de registro" required error={profFieldErrors.councilNumber?.[0]}>
-                  <input
-                    type="text"
-                    required
-                    value={profForm.councilNumber}
-                    onChange={(e) => {
-                      setProfForm({ ...profForm, councilNumber: e.target.value });
-                      clearProfFieldError('councilNumber');
-                    }}
-                    className={`${inputClassName} font-mono`}
-                    placeholder="Ex: 06/123456"
-                  />
-                </FormField>
-              </div>
-              <FormField label="UF" required error={profFieldErrors.councilUf?.[0]}>
-                <input
-                  type="text"
-                  required
-                  maxLength={2}
-                  value={profForm.councilUf}
-                  onChange={(e) => {
-                    setProfForm({ ...profForm, councilUf: e.target.value.toUpperCase() });
-                    clearProfFieldError('councilUf');
-                  }}
-                  className={`${inputClassName} uppercase font-mono`}
-                  placeholder="SP"
-                />
-              </FormField>
-            </div>
-            <div className="p-3 rounded-xl bg-[#FFFDF8] border border-[#EFE2C6] space-y-2">
-              <label className="flex items-start gap-2.5 text-xs text-[#7D5718] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={profForm.councilIrregularAcknowledged}
-                  onChange={(e) =>
-                    setProfForm({ ...profForm, councilIrregularAcknowledged: e.target.checked })
-                  }
-                  className="mt-0.5 rounded border-[#D8C29B]"
-                />
-                <span>
-                  <strong>Registro ainda não está regular/validado no conselho</strong> — estou ciente e quero cadastrar com alerta até a regularização.
-                </span>
-              </label>
-              {profForm.councilIrregularAcknowledged && (
-                <input
-                  type="text"
-                  value={profForm.councilIrregularNotes}
-                  onChange={(e) => setProfForm({ ...profForm, councilIrregularNotes: e.target.value })}
-                  placeholder="Observação opcional sobre a pendência no conselho..."
-                  className={inputClassName}
-                />
-              )}
-            </div>
-          </div>
+          <CouncilRegistrationFields
+            mode="manager"
+            title="Validação de Registro Profissional"
+            specialties={overview?.specialties || []}
+            specialty={profForm.specialty}
+            councilType={profForm.councilType}
+            councilNumber={profForm.councilNumber}
+            councilUf={profForm.councilUf}
+            acknowledged={profForm.councilIrregularAcknowledged}
+            notes={profForm.councilIrregularNotes}
+            fieldErrors={profFieldErrors}
+            allowAddSpecialty
+            onAddSpecialty={() => openNewSpecialtyModal(true)}
+            onClearFieldError={clearProfFieldError}
+            onChange={(patch) =>
+              setProfForm((prev) => ({
+                ...prev,
+                ...(patch.specialty !== undefined ? { specialty: patch.specialty } : {}),
+                ...(patch.councilType !== undefined ? { councilType: patch.councilType } : {}),
+                ...(patch.councilNumber !== undefined ? { councilNumber: patch.councilNumber } : {}),
+                ...(patch.councilUf !== undefined ? { councilUf: patch.councilUf } : {}),
+                ...(patch.acknowledged !== undefined
+                  ? { councilIrregularAcknowledged: patch.acknowledged }
+                  : {}),
+                ...(patch.notes !== undefined ? { councilIrregularNotes: patch.notes } : {}),
+              }))
+            }
+          />
 
           <Button type="submit" variant="primary" size="lg" loading={profSubmitting} className="w-full">
             <Stethoscope className="w-4 h-4" />
@@ -3082,30 +2737,63 @@ export function ManagerAndApprovalsView({
             {professionals.length === 0 ? (
               <p className="text-xs text-[#68756F] py-3">Nenhum profissional cadastrado.</p>
             ) : (
-              professionals.map((p) => (
-                <div key={p.id} className="py-3 flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-[#26332E] truncate">{p.fullName}</p>
-                    <p className="text-xs text-[#68756F] truncate">
-                      {p.specialty} · {p.councilType}/{p.councilUf} {p.councilNumber}
-                    </p>
+              professionals.map((p) => {
+                const isActive = p.active !== false;
+                return (
+                  <div key={p.id} className="py-3 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-[#26332E] truncate">{p.fullName}</p>
+                        <p className="text-xs text-[#68756F] truncate">
+                          {p.specialty} · {p.councilType}/{p.councilUf} {p.councilNumber}
+                        </p>
+                      </div>
+                      <StatusIndicator
+                        tone={
+                          !isActive
+                            ? 'neutral'
+                            : p.verificationStatus === 'VERIFIED'
+                            ? 'success'
+                            : 'warning'
+                        }
+                        label={
+                          !isActive
+                            ? 'Inativo'
+                            : p.verificationStatus === 'VERIFIED'
+                            ? 'Verificado'
+                            : p.verificationStatus === 'IRREGULAR_ACKNOWLEDGED'
+                            ? 'Alerta: Regularizar'
+                            : 'Pendente'
+                        }
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Button size="sm" variant="secondary" onClick={() => openEditProfessional(p)}>
+                        <Pencil className="w-3.5 h-3.5" />
+                        <span>Editar</span>
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => handleToggleProfessionalStatus(p)}
+                      >
+                        <Power className="w-3.5 h-3.5" />
+                        <span>{isActive ? 'Desativar' : 'Ativar'}</span>
+                      </Button>
+                      <Button size="sm" variant="danger" onClick={() => setDeleteProfTarget(p)}>
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Excluir</span>
+                      </Button>
+                    </div>
                   </div>
-                  <StatusIndicator
-                    tone={p.verificationStatus === 'VERIFIED' ? 'success' : 'warning'}
-                    label={
-                      p.verificationStatus === 'VERIFIED'
-                        ? 'Verificado'
-                        : p.verificationStatus === 'IRREGULAR_ACKNOWLEDGED'
-                        ? 'Alerta: Regularizar'
-                        : 'Pendente'
-                    }
-                  />
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         </div>
         {specialtyModal}
+        {editProfModal}
+        {deleteProfDialog}
       </div>
     );
   }

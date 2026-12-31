@@ -99,13 +99,6 @@ export const selfRegisterSchema = z
           path: ['specialty'],
         });
       }
-      if (!data.councilType) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: 'Conselho profissional é obrigatório',
-          path: ['councilType'],
-        });
-      }
       if (!data.councilNumber || data.councilNumber.trim().length < 3) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
