@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Activity,
   ArrowRight,
@@ -352,27 +352,46 @@ function ClinicBrandLockup({
   compact?: boolean;
 }) {
   const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [logoUrl]);
+
   const safeLogo = !failed ? safeImgSrc(logoUrl) : null;
+
+  if (safeLogo) {
+    return (
+      <a
+        href="#topo"
+        aria-label={name}
+        className="inline-flex items-center whitespace-nowrap shrink-0"
+      >
+        <img
+          src={safeLogo}
+          alt={name}
+          referrerPolicy="no-referrer"
+          onError={() => setFailed(true)}
+          className={
+            compact
+              ? 'h-12 sm:h-14 w-auto max-w-[200px] sm:max-w-[240px] object-contain shrink-0'
+              : `h-14 sm:h-16 w-auto max-w-[220px] object-contain shrink-0 ${
+                  onDark ? 'rounded-lg bg-white/95 px-2.5 py-1.5' : ''
+                }`
+          }
+        />
+      </a>
+    );
+  }
 
   return (
     <a
       href="#topo"
       className="inline-flex items-center gap-2.5 whitespace-nowrap shrink-0 group"
     >
-      {safeLogo ? (
-        <img
-          src={safeLogo}
-          alt={`Logo ${name}`}
-          referrerPolicy="no-referrer"
-          onError={() => setFailed(true)}
-          className={`${compact ? 'w-9 h-9' : 'w-10 h-10'} object-contain rounded-lg bg-white/95 p-0.5 shrink-0`}
-        />
-      ) : (
-        <HeartBrandEmblem
-          color={onDark ? '#FFFFFF' : primaryColor}
-          size={compact ? 'sm' : 'md'}
-        />
-      )}
+      <HeartBrandEmblem
+        color={onDark ? '#FFFFFF' : primaryColor}
+        size={compact ? 'sm' : 'md'}
+      />
       <span
         className={`font-['Playfair_Display',serif] font-bold tracking-tight truncate max-w-[180px] sm:max-w-[230px] ${
           compact ? 'text-lg sm:text-xl' : 'text-xl sm:text-2xl'
