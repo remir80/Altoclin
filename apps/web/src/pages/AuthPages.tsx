@@ -137,6 +137,8 @@ export function AuthPages({ onAuthenticated }: AuthPagesProps) {
   const [phone, setPhone] = useState('');
   const [birthDate, setBirthDate] = useState('');
   const [cpf, setCpf] = useState('');
+  const [insuranceInfo, setInsuranceInfo] = useState('Particular');
+  const [clinicInsurances, setClinicInsurances] = useState<Array<{ id: string; name: string }>>([]);
   const [specialty, setSpecialty] = useState('');
   const [councilType, setCouncilType] = useState<string>(CouncilType.CRP);
   const [councilNumber, setCouncilNumber] = useState('');
@@ -173,6 +175,20 @@ export function AuthPages({ onAuthenticated }: AuthPagesProps) {
       })
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (!tenantId) {
+      setClinicInsurances([]);
+      return;
+    }
+    setInsuranceInfo('Particular');
+    api
+      .get<{ insurances: Array<{ id: string; name: string }> }>(
+        `/api/v1/auth/public/clinics/${encodeURIComponent(tenantId)}/insurances`
+      )
+      .then((res) => setClinicInsurances(res.insurances || []))
+      .catch(() => setClinicInsurances([]));
+  }, [tenantId]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -254,6 +270,7 @@ export function AuthPages({ onAuthenticated }: AuthPagesProps) {
         phone,
         birthDate: userType === 'PATIENT' ? birthDate : undefined,
         cpf: cpf || undefined,
+        insuranceInfo: userType === 'PATIENT' ? insuranceInfo || 'Particular' : undefined,
         specialty: userType === 'PROFESSIONAL' ? specialty : undefined,
         councilType: userType === 'PROFESSIONAL' ? councilType : undefined,
         councilNumber: userType === 'PROFESSIONAL' ? councilNumber : undefined,
@@ -642,30 +659,49 @@ export function AuthPages({ onAuthenticated }: AuthPagesProps) {
                 </div>
 
                 {userType === 'PATIENT' ? (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <FormField label="Data de nascimento" required error={regFieldErrors.birthDate?.[0]}>
-                      <input
-                        type="date"
-                        required
-                        value={birthDate}
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <FormField label="Data de nascimento" required error={regFieldErrors.birthDate?.[0]}>
+                        <input
+                          type="date"
+                          required
+                          value={birthDate}
+                          onChange={(e) => {
+                            setBirthDate(e.target.value);
+                            clearFieldError('birthDate');
+                          }}
+                          className={loginInputClassName}
+                        />
+                      </FormField>
+                      <FormField label="CPF (opcional)" error={regFieldErrors.cpf?.[0]}>
+                        <input
+                          type="text"
+                          value={cpf}
+                          onChange={(e) => {
+                            setCpf(e.target.value);
+                            clearFieldError('cpf');
+                          }}
+                          className={loginInputClassName}
+                          placeholder="000.000.000-00"
+                        />
+                      </FormField>
+                    </div>
+                    <FormField label="Convênio / Pagamento" error={regFieldErrors.insuranceInfo?.[0]}>
+                      <select
+                        value={insuranceInfo}
                         onChange={(e) => {
-                          setBirthDate(e.target.value);
-                          clearFieldError('birthDate');
+                          setInsuranceInfo(e.target.value);
+                          clearFieldError('insuranceInfo');
                         }}
                         className={loginInputClassName}
-                      />
-                    </FormField>
-                    <FormField label="CPF (opcional)" error={regFieldErrors.cpf?.[0]}>
-                      <input
-                        type="text"
-                        value={cpf}
-                        onChange={(e) => {
-                          setCpf(e.target.value);
-                          clearFieldError('cpf');
-                        }}
-                        className={loginInputClassName}
-                        placeholder="000.000.000-00"
-                      />
+                      >
+                        <option value="Particular">Particular</option>
+                        {clinicInsurances.map((ins) => (
+                          <option key={ins.id} value={ins.name}>
+                            {ins.name}
+                          </option>
+                        ))}
+                      </select>
                     </FormField>
                   </div>
                 ) : (

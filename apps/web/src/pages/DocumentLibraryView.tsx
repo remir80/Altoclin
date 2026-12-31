@@ -200,7 +200,12 @@ export function DocumentLibraryView({
   onToast,
 }: DocumentLibraryViewProps) {
   const effectiveSection: 'documents-templates' | 'documents-issue' | 'documents-cids' | 'documents-verify' =
-    section === 'documents-library' ? 'documents-templates' : section;
+    section === 'documents-library' ||
+    (section === 'documents-templates' && activeRole === UserRole.CLINIC_MANAGER)
+      ? activeRole === UserRole.CLINIC_MANAGER
+        ? 'documents-issue'
+        : 'documents-templates'
+      : section;
 
   const [loading, setLoading] = useState(true);
   const [context, setContext] = useState<ContextResponse | null>(null);
@@ -285,7 +290,7 @@ export function DocumentLibraryView({
   const [verifyResult, setVerifyResult] = useState<VerificationResult | null>(null);
   const [verifyBusy, setVerifyBusy] = useState(false);
 
-  const canManageTemplates = activeRole === UserRole.PROFESSIONAL || activeRole === UserRole.CLINIC_MANAGER;
+  const canManageTemplates = activeRole === UserRole.PROFESSIONAL;
   const isReception = activeRole === UserRole.RECEPTION;
   const isManager = activeRole === UserRole.CLINIC_MANAGER;
 

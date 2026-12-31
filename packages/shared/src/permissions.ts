@@ -77,12 +77,11 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     'extraordinary:revoke',
     'documents:manage',
     'documents:library:read',
-    'documents:templates:manage',
     'documents:issue:admin',
     'documents:sign:admin',
     'audit:read',
     'reports:admin',
-    // Gestor NÃO possui clinical:read nem documents:issue:clinical / documents:sign:clinical
+    // Gestor NÃO possui clinical:read, documents:templates:manage nem documents:issue:clinical / documents:sign:clinical
   ],
   RECEPTION: [
     'approvals:patient:review',

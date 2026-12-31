@@ -326,9 +326,10 @@ function canReadTemplate(
   }
   if (auth.activeRole === UserRole.CLINIC_MANAGER) {
     return (
-      tpl.ownerUserId === auth.userId ||
-      tpl.visibility === DocumentTemplateVisibility.CLINIC ||
-      tpl.visibility === DocumentTemplateVisibility.PLATFORM
+      tpl.clinicalScope === DocumentClinicalScope.ADMINISTRATIVE &&
+      tpl.status === DocumentTemplateStatus.PUBLISHED &&
+      (tpl.visibility === DocumentTemplateVisibility.CLINIC ||
+        tpl.visibility === DocumentTemplateVisibility.PLATFORM)
     );
   }
   if (auth.activeRole === UserRole.PROFESSIONAL) {
@@ -373,13 +374,6 @@ function canEditTemplate(
       return true;
     }
     return false;
-  }
-  if (auth.activeRole === UserRole.CLINIC_MANAGER) {
-    return (
-      tpl.ownerUserId === auth.userId ||
-      tpl.visibility === DocumentTemplateVisibility.CLINIC ||
-      tpl.visibility === DocumentTemplateVisibility.PLATFORM
-    );
   }
   return false;
 }

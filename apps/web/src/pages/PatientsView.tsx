@@ -30,6 +30,7 @@ export function PatientsView({
   onToast: (msg: string, type?: 'success' | 'error') => void;
 }) {
   const [patients, setPatients] = useState<PatientRow[]>([]);
+  const [insurances, setInsurances] = useState<Array<{ id: string; name: string }>>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
 
@@ -48,7 +49,7 @@ export function PatientsView({
     legalGuardian: '',
     contactPreference: 'WHATSAPP',
     communicationConsent: true,
-    insuranceInfo: '',
+    insuranceInfo: 'Particular',
   });
 
   // Merge modal
@@ -84,6 +85,10 @@ export function PatientsView({
 
   useEffect(() => {
     loadPatients('');
+    api
+      .get<{ insurances: Array<{ id: string; name: string }> }>('/api/v1/financial/insurances?activeOnly=true')
+      .then((res) => setInsurances(res.insurances || []))
+      .catch(() => {});
   }, []);
 
   const checkDuplicates = async (nameVal: string, phoneVal: string, cpfVal: string) => {
@@ -120,7 +125,7 @@ export function PatientsView({
         legalGuardian: '',
         contactPreference: 'WHATSAPP',
         communicationConsent: true,
-        insuranceInfo: '',
+        insuranceInfo: 'Particular',
       });
       loadPatients();
     } catch (err: unknown) {
@@ -325,7 +330,18 @@ export function PatientsView({
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <FormField label="Convênio / Pagamento">
-              <input value={form.insuranceInfo} onChange={(e) => setForm({ ...form, insuranceInfo: e.target.value })} className={inputClassName} placeholder="Particular ou convênio" />
+              <select
+                value={form.insuranceInfo || 'Particular'}
+                onChange={(e) => setForm({ ...form, insuranceInfo: e.target.value })}
+                className={inputClassName}
+              >
+                <option value="Particular">Particular</option>
+                {insurances.map((ins) => (
+                  <option key={ins.id} value={ins.name}>
+                    {ins.name}
+                  </option>
+                ))}
+              </select>
             </FormField>
             <FormField label="Endereço">
               <input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} className={inputClassName} />

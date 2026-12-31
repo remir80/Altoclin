@@ -30,6 +30,7 @@ export const selfRegisterSchema = z
     phone: z.string().min(10, 'Telefone válido é obrigatório').max(30),
     birthDate: z.string().optional(),
     cpf: z.string().max(20).optional(),
+    insuranceInfo: z.string().max(160).optional().nullable(),
     specialty: z.string().max(100).optional(),
     councilType: z.enum([
       CouncilType.CRP,
@@ -90,6 +91,15 @@ export const reviewRegistrationSchema = z.object({
   verificationEvidence: z.string().max(600).optional(),
   councilCheckedManually: z.boolean().optional(),
 });
+
+export const createClinicInsuranceSchema = z.object({
+  name: z.string().trim().min(2, 'Informe o nome do convênio').max(120),
+  code: z.string().trim().max(40).optional().nullable(),
+  notes: z.string().trim().max(300).optional().nullable(),
+  active: z.boolean().optional().default(true),
+});
+
+export const updateClinicInsuranceSchema = createClinicInsuranceSchema.partial();
 
 export const imageDataOrUrlSchema = z
   .string()

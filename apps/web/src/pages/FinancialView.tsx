@@ -3,8 +3,10 @@ import {
   CheckCircle2,
   Download,
   Info,
+  Pencil,
   Plus,
   RotateCcw,
+  Trash2,
   Wallet,
 } from 'lucide-react';
 import { api } from '../api/client.ts';
@@ -49,13 +51,23 @@ interface RepasseItem {
   paidAt: string | null;
 }
 
+interface InsuranceItem {
+  id: string;
+  name: string;
+  code: string | null;
+  notes: string | null;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export function FinancialView({
   activeRole,
   section = 'overview',
   onToast,
 }: {
   activeRole: UserRole;
-  section?: 'overview' | 'services';
+  section?: 'overview' | 'services' | 'insurances';
   onToast: (msg: string, type?: 'success' | 'error') => void;
 }) {
   const [tab, setTab] = useState<'entries' | 'repasses' | 'categories'>('entries');
@@ -114,8 +126,35 @@ export function FinancialView({
     priceReais: '220.00',
   });
 
+  // Insurances (Convênios sub-menu)
+  const [insurances, setInsurances] = useState<InsuranceItem[]>([]);
+  const [insuranceLoading, setInsuranceLoading] = useState(false);
+  const [insuranceModalOpen, setInsuranceModalOpen] = useState(false);
+  const [editingInsurance, setEditingInsurance] = useState<InsuranceItem | null>(null);
+  const [insuranceForm, setInsuranceForm] = useState({
+    name: '',
+    code: '',
+    notes: '',
+    active: true,
+  });
+  const [deleteInsuranceTarget, setDeleteInsuranceTarget] = useState<InsuranceItem | null>(null);
+
   const canWrite = activeRole === UserRole.FINANCIAL;
   const canManageServices = activeRole === UserRole.CLINIC_MANAGER;
+  const canManageInsurances =
+    activeRole === UserRole.CLINIC_MANAGER || activeRole === UserRole.RECEPTION;
+
+  const loadInsurances = async () => {
+    setInsuranceLoading(true);
+    try {
+      const res = await api.get<{ insurances: InsuranceItem[] }>('/api/v1/financial/insurances');
+      setInsurances(res.insurances || []);
+    } catch (err: unknown) {
+      onToast(err instanceof Error ? err.message : 'Erro ao carregar convênios.', 'error');
+    } finally {
+      setInsuranceLoading(false);
+    }
+  };
 
   const loadServices = async () => {
     try {
@@ -139,6 +178,10 @@ export function FinancialView({
 
   const loadAll = async () => {
     try {
+      if (section === 'insurances') {
+        await loadInsurances();
+        return;
+      }
       if (section === 'services') {
         await loadServices();
         return;
@@ -243,6 +286,225 @@ export function FinancialView({
       onToast(err instanceof Error ? err.message : 'Erro ao exportar CSV.', 'error');
     }
   };
+
+  if (section === 'insurances') {
+    const openCreateInsurance = () => {
+      setEditingInsurance(null);
+      setInsuranceForm({ name: '', code: '', notes: '', active: true });
+      setInsuranceModalOpen(true);
+    };
+
+    const openEditInsurance = (ins: InsuranceItem) => {
+      setEditingInsurance(ins);
+      setInsuranceForm({
+        name: ins.name,
+        code: ins.code || '',
+        notes: ins.notes || '',
+        active: ins.active,
+      });
+      setInsuranceModalOpen(true);
+    };
+
+    const handleSaveInsurance = async (e: React.FormEvent) => {
+      e.preventDefault();
+      try {
+        const payload = {
+          name: insuranceForm.name.trim(),
+          code: insuranceForm.code.trim() || null,
+          notes: insuranceForm.notes.trim() || null,
+          active: insuranceForm.active,
+        };
+        if (editingInsurance) {
+          await api.patch(`/api/v1/financial/insurances/${editingInsurance.id}`, payload);
+          onToast('Convênio atualizado com sucesso.');
+        } else {
+          await api.post('/api/v1/financial/insurances', payload);
+          onToast('Convênio cadastrado com sucesso.');
+        }
+        setInsuranceModalOpen(false);
+        setEditingInsurance(null);
+        await loadInsurances();
+      } catch (err: unknown) {
+        onToast(err instanceof Error ? err.message : 'Erro ao salvar convênio.', 'error');
+      }
+    };
+
+    const handleDeleteInsurance = async () => {
+      if (!deleteInsuranceTarget) return;
+      try {
+        await api.delete(`/api/v1/financial/insurances/${deleteInsuranceTarget.id}`);
+        onToast('Convênio excluído com sucesso.');
+        setDeleteInsuranceTarget(null);
+        await loadInsurances();
+      } catch (err: unknown) {
+        onToast(err instanceof Error ? err.message : 'Erro ao excluir convênio.', 'error');
+      }
+    };
+
+    return (
+      <div className="space-y-6">
+        <div className="bg-white rounded-2xl border border-[#E3EAE6] overflow-hidden">
+          <div className="p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#EEF3F0]">
+            <div>
+              <h2 className="text-base font-semibold text-[#26332E]">Convênios Aceitos</h2>
+              <p className="text-xs text-[#68756F]">
+                Os convênios ativos ficam disponíveis automaticamente no cadastro e no autocadastro de pacientes.
+              </p>
+            </div>
+            {canManageInsurances && (
+              <Button size="sm" onClick={openCreateInsurance}>
+                <Plus className="w-4 h-4" />
+                <span>Novo convênio</span>
+              </Button>
+            )}
+          </div>
+
+          {insuranceLoading ? (
+            <div className="p-6 text-xs text-[#68756F]">Carregando convênios...</div>
+          ) : insurances.length === 0 ? (
+            <div className="p-6">
+              <EmptyState
+                icon={<Wallet className="w-5 h-5" />}
+                title="Nenhum convênio cadastrado"
+                description="Adicione os convênios aceitos pela clínica para que apareçam nas opções de cadastro de pacientes (além de Particular)."
+                action={
+                  canManageInsurances ? (
+                    <Button size="sm" onClick={openCreateInsurance}>
+                      <Plus className="w-4 h-4" />
+                      <span>Cadastrar primeiro convênio</span>
+                    </Button>
+                  ) : undefined
+                }
+              />
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-[#EEF3F0] bg-[#F8FAF9] text-[11px] font-semibold text-[#68756F]">
+                    <th className="py-3 px-6">Convênio</th>
+                    <th className="py-3 px-4">Código / Registro ANS</th>
+                    <th className="py-3 px-4">Observações</th>
+                    <th className="py-3 px-4">Status</th>
+                    {canManageInsurances && <th className="py-3 px-6 text-right">Ações</th>}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#EEF3F0] text-sm">
+                  {insurances.map((ins) => (
+                    <tr key={ins.id} className="hover:bg-[#F8FAF9]">
+                      <td className="py-3.5 px-6 font-medium text-[#26332E]">{ins.name}</td>
+                      <td className="py-3.5 px-4 font-mono text-xs tabular-nums text-[#5B6962]">
+                        {ins.code || '—'}
+                      </td>
+                      <td className="py-3.5 px-4 text-xs text-[#68756F] max-w-xs truncate">
+                        {ins.notes || '—'}
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <StatusIndicator
+                          tone={ins.active ? 'success' : 'neutral'}
+                          label={ins.active ? 'Ativo' : 'Inativo'}
+                        />
+                      </td>
+                      {canManageInsurances && (
+                        <td className="py-3.5 px-6 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1.5">
+                            <Button size="sm" variant="secondary" onClick={() => openEditInsurance(ins)}>
+                              <Pencil className="w-3.5 h-3.5" />
+                              <span>Editar</span>
+                            </Button>
+                            <Button size="sm" variant="danger" onClick={() => setDeleteInsuranceTarget(ins)}>
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Excluir</span>
+                            </Button>
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
+        {/* Create / Edit Insurance Modal */}
+        <Modal
+          open={insuranceModalOpen}
+          onClose={() => {
+            setInsuranceModalOpen(false);
+            setEditingInsurance(null);
+          }}
+          title={editingInsurance ? 'Editar Convênio' : 'Novo Convênio'}
+          subtitle="Somente convênios ativos aparecem no cadastro de pacientes."
+          maxWidth="sm"
+        >
+          <form onSubmit={handleSaveInsurance} className="space-y-4">
+            <FormField label="Nome do convênio" required>
+              <input
+                required
+                minLength={2}
+                maxLength={120}
+                value={insuranceForm.name}
+                onChange={(e) => setInsuranceForm({ ...insuranceForm, name: e.target.value })}
+                placeholder="Ex.: Unimed, Bradesco Saúde, SulAmérica..."
+                className={inputClassName}
+              />
+            </FormField>
+            <FormField label="Código / Registro ANS (opcional)">
+              <input
+                maxLength={40}
+                value={insuranceForm.code}
+                onChange={(e) => setInsuranceForm({ ...insuranceForm, code: e.target.value })}
+                placeholder="Ex.: 000000"
+                className={`${inputClassName} font-mono`}
+              />
+            </FormField>
+            <FormField label="Observações (opcional)">
+              <textarea
+                rows={2}
+                maxLength={300}
+                value={insuranceForm.notes}
+                onChange={(e) => setInsuranceForm({ ...insuranceForm, notes: e.target.value })}
+                placeholder="Ex.: Planos aceitos ou regras de atendimento..."
+                className={inputClassName}
+              />
+            </FormField>
+            <label className="flex items-center gap-2 text-xs text-[#26332E] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={insuranceForm.active}
+                onChange={(e) => setInsuranceForm({ ...insuranceForm, active: e.target.checked })}
+              />
+              <span>Convênio ativo (visível no cadastro de pacientes)</span>
+            </label>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => {
+                  setInsuranceModalOpen(false);
+                  setEditingInsurance(null);
+                }}
+              >
+                Cancelar
+              </Button>
+              <Button type="submit">{editingInsurance ? 'Salvar alterações' : 'Cadastrar convênio'}</Button>
+            </div>
+          </form>
+        </Modal>
+
+        {/* Delete Insurance Confirm */}
+        <ConfirmDialog
+          open={Boolean(deleteInsuranceTarget)}
+          onClose={() => setDeleteInsuranceTarget(null)}
+          onConfirm={handleDeleteInsurance}
+          title="Excluir Convênio"
+          description={`Deseja excluir "${deleteInsuranceTarget?.name}" da lista de convênios aceitos pela clínica? Pacientes já cadastrados manterão o registro histórico informado.`}
+          confirmLabel="Excluir convênio"
+        />
+      </div>
+    );
+  }
 
   if (section === 'services') {
     return (

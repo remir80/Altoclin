@@ -214,14 +214,43 @@ after(async () => {
 });
 
 describe('PARTE 4 · 1. Biblioteca padronizada, categorias e validação jurídica', () => {
-  it('deve disponibilizar todas as categorias padronizadas e permitir validação profissional/jurídica configurável', async () => {
+  it('deve disponibilizar todas as categorias padronizadas e impedir que o gestor acesse ou valide modelos clínicos', async () => {
     const mgr = await loginAs('gestora@equilibrio.com.br');
-    const listRes = await apiReq('/api/v1/document-library/templates?libraryType=STANDARD', {
+    const mariana = await loginAs('mariana.lima@equilibrio.com.br');
+
+    // Gestor NÃO tem acesso aos modelos clínicos nem à gestão de modelos
+    const mgrListRes = await apiReq('/api/v1/document-library/templates?libraryType=STANDARD', {
       token: mgr.data.accessToken,
     });
-    assert.equal(listRes.status, 200);
-    const categories = new Set(listRes.data.templates.map((t: { category: string }) => t.category));
+    assert.equal(mgrListRes.status, 200);
+    assert.ok(mgrListRes.data.templates.length > 0);
+    assert.ok(
+      mgrListRes.data.templates.every(
+        (t: { clinicalScope: string; status: string }) =>
+          t.clinicalScope === 'ADMINISTRATIVE' && t.status === 'PUBLISHED'
+      ),
+      'Gestor só pode ler modelos administrativos publicados para emissão administrativa'
+    );
 
+    const mgrValBlocked = await apiReq(
+      `/api/v1/document-library/templates/${mgrListRes.data.templates[0].id}/legal-validation`,
+      {
+        method: 'POST',
+        token: mgr.data.accessToken,
+        body: {
+          legalValidationStatus: 'VALIDATED',
+          legalValidationNotes: 'Tentativa gestor',
+        },
+      }
+    );
+    assert.equal(mgrValBlocked.status, 403);
+
+    // Profissional continua visualizando todas as categorias comuns e de sua competência
+    const profListRes = await apiReq('/api/v1/document-library/templates?libraryType=STANDARD', {
+      token: mariana.data.accessToken,
+    });
+    assert.equal(profListRes.status, 200);
+    const categories = new Set(profListRes.data.templates.map((t: { category: string }) => t.category));
     for (const reqCategory of [
       'DECLARACAO',
       'ATESTADO',
@@ -233,23 +262,8 @@ describe('PARTE 4 · 1. Biblioteca padronizada, categorias e validação jurídi
       'ADMINISTRATIVO',
       'ESPECIALIDADE',
     ]) {
-      assert.ok(categories.has(reqCategory), `Categoria padronizada ausente: ${reqCategory}`);
+      assert.ok(categories.has(reqCategory), `Categoria padronizada ausente para profissional: ${reqCategory}`);
     }
-
-    const firstStd = listRes.data.templates[0];
-    assert.ok(firstStd.legalValidationStatus);
-
-    const valRes = await apiReq(`/api/v1/document-library/templates/${firstStd.id}/legal-validation`, {
-      method: 'POST',
-      token: mgr.data.accessToken,
-      body: {
-        legalValidationStatus: 'VALIDATED',
-        legalValidationNotes: 'Validado pelo jurídico e direção técnica para uso em produção.',
-      },
-    });
-    assert.equal(valRes.status, 200);
-    assert.equal(valRes.data.template.legalValidationStatus, 'VALIDATED');
-    assert.equal(valRes.data.template.validatedByName, 'Clara Vasconcelos');
   });
 });
 
@@ -412,7 +426,7 @@ describe('PARTE 4 · 2. Modelos personalizados, editor visual, versões e permis
       'Recepção só pode enxergar modelos administrativos publicados'
     );
 
-    // Gestor cria modelo administrativo da clínica e publica
+    // Gestor NÃO pode criar ou publicar modelos de documentos (403)
     const admCreate = await apiReq('/api/v1/document-library/templates', {
       method: 'POST',
       token: mgr.data.accessToken,
@@ -427,13 +441,8 @@ describe('PARTE 4 · 2. Modelos personalizados, editor visual, versões e permis
         bodyHtml: '<p>Recebemos {{paciente.nome}} na unidade em {{documento.data_atual}}.</p>',
       },
     });
-    assert.equal(admCreate.status, 201);
-    adminTemplateId = admCreate.data.template.id;
-    const admPub = await apiReq(`/api/v1/document-library/templates/${adminTemplateId}/publish`, {
-      method: 'POST',
-      token: mgr.data.accessToken,
-    });
-    assert.equal(admPub.status, 200);
+    assert.equal(admCreate.status, 403);
+    adminTemplateId = '';
   });
 });
 

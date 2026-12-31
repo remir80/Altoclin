@@ -1010,6 +1010,18 @@ const SCHEMA_STATEMENTS = [
     updated_at TEXT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS idx_clinic_sites_slug ON clinic_sites(slug, is_published)`,
+  `CREATE TABLE IF NOT EXISTS clinic_insurances (
+    id TEXT PRIMARY KEY,
+    tenant_id TEXT NOT NULL REFERENCES clinics(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    code TEXT,
+    notes TEXT,
+    active INTEGER NOT NULL DEFAULT 1,
+    created_by_user_id TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_clinic_insurances_tenant ON clinic_insurances(tenant_id, active)`,
 ];
 
 const POST_MIGRATION_STATEMENTS: string[] = [
@@ -1048,6 +1060,7 @@ const SCHEMA_COLUMN_MIGRATIONS: Array<{ table: string; column: string; type: str
   { table: 'platform_invoices', column: 'billing_cycle', type: 'TEXT NOT NULL DEFAULT \'MONTHLY\'' },
   { table: 'platform_invoices', column: 'warning_count', type: 'INTEGER NOT NULL DEFAULT 0' },
   { table: 'platform_invoices', column: 'last_warning_at', type: 'TEXT' },
+  { table: 'self_registrations', column: 'insurance_info', type: 'TEXT' },
 ];
 
 export const INCREMENTAL_MIGRATION_CATALOG = [
@@ -1105,6 +1118,11 @@ export const INCREMENTAL_MIGRATION_CATALOG = [
     version: '012_clinic_public_sites',
     name: 'Cria configuração de sites públicos multi-template personalizáveis por clínica',
     rollbackSql: 'DROP INDEX IF EXISTS idx_clinic_sites_slug; DROP TABLE IF EXISTS clinic_sites;',
+  },
+  {
+    version: '013_clinic_insurances',
+    name: 'Cria cadastro de convênios aceitos pela clínica e vincula ao autocadastro de pacientes',
+    rollbackSql: 'ALTER TABLE self_registrations DROP COLUMN IF EXISTS insurance_info; DROP INDEX IF EXISTS idx_clinic_insurances_tenant; DROP TABLE IF EXISTS clinic_insurances;',
   },
 ] as const;
 

@@ -6,10 +6,13 @@ import { recordAudit } from '../lib/audit.ts';
 import { asyncRoute, authenticateSession, requirePermission, type AuthedRequest } from '../middleware/security.ts';
 import {
   confirmPaymentSchema,
+  createClinicInsuranceSchema,
   createFinancialEntrySchema,
   FinancialEntryStatus,
   FinancialEntryType,
   refundFinancialSchema,
+  updateClinicInsuranceSchema,
+  UserRole,
 } from '../../../../packages/shared/src/index.ts';
 
 interface FinancialEntryRow {
@@ -478,6 +481,249 @@ export function createFinancialRouter(db: AppDatabase): Router {
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader('Content-Disposition', 'attachment; filename="relatorio-financeiro-conectaclin.csv"');
       res.send(header + lines.join('\n'));
+    })
+  );
+
+  // -----------------------------------------------------------------------
+  // CONVÊNIOS ACEITOS PELA CLÍNICA (Gestor e Secretaria gerenciam)
+  // -----------------------------------------------------------------------
+  router.get(
+    '/insurances',
+    asyncRoute(async (req: AuthedRequest, res) => {
+      const auth = req.auth!;
+      const allowedReaders: UserRole[] = [
+        UserRole.CLINIC_MANAGER,
+        UserRole.RECEPTION,
+        UserRole.FINANCIAL,
+        UserRole.PROFESSIONAL,
+      ];
+      if (!auth.tenantId || !allowedReaders.includes(auth.activeRole)) {
+        return res.status(403).json({ error: 'Sem permissão para consultar convênios desta clínica.' });
+      }
+
+      const activeOnly = req.query.activeOnly === 'true' || req.query.activeOnly === '1';
+      const rows = await db.queryAll<{
+        id: string;
+        name: string;
+        code: string | null;
+        notes: string | null;
+        active: number;
+        createdAt: string;
+        updatedAt: string;
+      }>(
+        `SELECT id, name, code, notes, active, created_at AS "createdAt", updated_at AS "updatedAt"
+         FROM clinic_insurances
+         WHERE tenant_id = ?${activeOnly ? ' AND active = 1' : ''}
+         ORDER BY LOWER(name) ASC`,
+        [auth.tenantId]
+      );
+
+      res.json({
+        insurances: rows.map((r) => ({
+          ...r,
+          active: Boolean(r.active),
+        })),
+      });
+    })
+  );
+
+  router.post(
+    '/insurances',
+    asyncRoute(async (req: AuthedRequest, res) => {
+      const auth = req.auth!;
+      if (
+        !auth.tenantId ||
+        (auth.activeRole !== UserRole.CLINIC_MANAGER && auth.activeRole !== UserRole.RECEPTION)
+      ) {
+        return res.status(403).json({
+          error: 'Apenas o Gestor ou a Secretaria podem cadastrar convênios.',
+          code: 'INSURANCE_MANAGE_FORBIDDEN',
+        });
+      }
+
+      const parsed = createClinicInsuranceSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({
+          error: 'Dados inválidos para cadastro do convênio.',
+          details: parsed.error.flatten().fieldErrors,
+        });
+      }
+
+      const d = parsed.data;
+      const duplicate = await db.queryOne<{ id: string }>(
+        'SELECT id FROM clinic_insurances WHERE tenant_id = ? AND LOWER(name) = LOWER(?)',
+        [auth.tenantId, d.name]
+      );
+      if (duplicate) {
+        return res.status(409).json({ error: 'Já existe um convênio cadastrado com este nome.' });
+      }
+
+      const id = `ins-${crypto.randomUUID().slice(0, 8)}`;
+      const nowIso = new Date().toISOString();
+      await db.execute(
+        `INSERT INTO clinic_insurances (id, tenant_id, name, code, notes, active, created_by_user_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          id,
+          auth.tenantId,
+          d.name,
+          d.code || null,
+          d.notes || null,
+          d.active === false ? 0 : 1,
+          auth.userId,
+          nowIso,
+          nowIso,
+        ]
+      );
+
+      await recordAudit(db, {
+        tenantId: auth.tenantId,
+        actorUserId: auth.userId,
+        actorRole: auth.activeRole,
+        action: 'CLINIC_INSURANCE_CREATED',
+        resourceType: 'CLINIC_INSURANCE',
+        resourceId: id,
+        outcome: 'ALLOWED',
+        details: { name: d.name },
+      });
+
+      res.status(201).json({
+        insurance: {
+          id,
+          name: d.name,
+          code: d.code || null,
+          notes: d.notes || null,
+          active: d.active !== false,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        },
+        message: 'Convênio cadastrado com sucesso.',
+      });
+    })
+  );
+
+  router.patch(
+    '/insurances/:insuranceId',
+    asyncRoute(async (req: AuthedRequest, res) => {
+      const auth = req.auth!;
+      if (
+        !auth.tenantId ||
+        (auth.activeRole !== UserRole.CLINIC_MANAGER && auth.activeRole !== UserRole.RECEPTION)
+      ) {
+        return res.status(403).json({
+          error: 'Apenas o Gestor ou a Secretaria podem editar convênios.',
+          code: 'INSURANCE_MANAGE_FORBIDDEN',
+        });
+      }
+
+      const current = await db.queryOne<{
+        id: string;
+        name: string;
+        code: string | null;
+        notes: string | null;
+        active: number;
+        created_at: string;
+      }>('SELECT id, name, code, notes, active, created_at FROM clinic_insurances WHERE id = ? AND tenant_id = ?', [
+        req.params.insuranceId,
+        auth.tenantId,
+      ]);
+      if (!current) return res.status(404).json({ error: 'Convênio não encontrado.' });
+
+      const parsed = updateClinicInsuranceSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({
+          error: 'Dados inválidos para atualizar o convênio.',
+          details: parsed.error.flatten().fieldErrors,
+        });
+      }
+
+      const d = parsed.data;
+      const nextName = d.name ?? current.name;
+      if (nextName.toLowerCase() !== current.name.toLowerCase()) {
+        const duplicate = await db.queryOne<{ id: string }>(
+          'SELECT id FROM clinic_insurances WHERE tenant_id = ? AND LOWER(name) = LOWER(?) AND id != ?',
+          [auth.tenantId, nextName, current.id]
+        );
+        if (duplicate) {
+          return res.status(409).json({ error: 'Já existe outro convênio cadastrado com este nome.' });
+        }
+      }
+
+      const nextCode = d.code !== undefined ? d.code || null : current.code;
+      const nextNotes = d.notes !== undefined ? d.notes || null : current.notes;
+      const nextActive = d.active !== undefined ? (d.active ? 1 : 0) : current.active;
+      const nowIso = new Date().toISOString();
+
+      await db.execute(
+        `UPDATE clinic_insurances
+         SET name = ?, code = ?, notes = ?, active = ?, updated_at = ?
+         WHERE id = ? AND tenant_id = ?`,
+        [nextName, nextCode, nextNotes, nextActive, nowIso, current.id, auth.tenantId]
+      );
+
+      await recordAudit(db, {
+        tenantId: auth.tenantId,
+        actorUserId: auth.userId,
+        actorRole: auth.activeRole,
+        action: 'CLINIC_INSURANCE_UPDATED',
+        resourceType: 'CLINIC_INSURANCE',
+        resourceId: current.id,
+        outcome: 'ALLOWED',
+        details: { name: nextName, active: Boolean(nextActive) },
+      });
+
+      res.json({
+        insurance: {
+          id: current.id,
+          name: nextName,
+          code: nextCode,
+          notes: nextNotes,
+          active: Boolean(nextActive),
+          createdAt: current.created_at,
+          updatedAt: nowIso,
+        },
+        message: 'Convênio atualizado com sucesso.',
+      });
+    })
+  );
+
+  router.delete(
+    '/insurances/:insuranceId',
+    asyncRoute(async (req: AuthedRequest, res) => {
+      const auth = req.auth!;
+      if (
+        !auth.tenantId ||
+        (auth.activeRole !== UserRole.CLINIC_MANAGER && auth.activeRole !== UserRole.RECEPTION)
+      ) {
+        return res.status(403).json({
+          error: 'Apenas o Gestor ou a Secretaria podem excluir convênios.',
+          code: 'INSURANCE_MANAGE_FORBIDDEN',
+        });
+      }
+
+      const current = await db.queryOne<{ id: string; name: string }>(
+        'SELECT id, name FROM clinic_insurances WHERE id = ? AND tenant_id = ?',
+        [req.params.insuranceId, auth.tenantId]
+      );
+      if (!current) return res.status(404).json({ error: 'Convênio não encontrado.' });
+
+      await db.execute('DELETE FROM clinic_insurances WHERE id = ? AND tenant_id = ?', [
+        current.id,
+        auth.tenantId,
+      ]);
+
+      await recordAudit(db, {
+        tenantId: auth.tenantId,
+        actorUserId: auth.userId,
+        actorRole: auth.activeRole,
+        action: 'CLINIC_INSURANCE_DELETED',
+        resourceType: 'CLINIC_INSURANCE',
+        resourceId: current.id,
+        outcome: 'ALLOWED',
+        details: { name: current.name },
+      });
+
+      res.json({ message: 'Convênio excluído com sucesso.' });
     })
   );
 

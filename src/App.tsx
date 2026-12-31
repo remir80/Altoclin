@@ -79,14 +79,16 @@ function getNavForRole(role: UserRole): NavItem[] {
           id: 'financial',
           label: 'Financeiro',
           icon: Wallet,
-          children: [{ id: 'financial-services', label: 'Serviços e Valores' }],
+          children: [
+            { id: 'financial-services', label: 'Serviços e Valores' },
+            { id: 'financial-insurances', label: 'Convênios' },
+          ],
         },
         {
           id: 'documents-library',
           label: 'Documentos',
           icon: FileText,
           children: [
-            { id: 'documents-templates', label: 'Biblioteca e Validação' },
             { id: 'documents-issue', label: 'Emitir Administrativos' },
             { id: 'documents-cids', label: 'Catálogo de CIDs' },
             { id: 'documents-verify', label: 'Verificar Integridade' },
@@ -111,6 +113,12 @@ function getNavForRole(role: UserRole): NavItem[] {
         { id: 'scheduling', label: 'Agenda Inteligente', icon: Calendar },
         { id: 'patients', label: 'Pacientes', icon: Users },
         { id: 'approvals', label: 'Aprovar Pacientes', icon: ClipboardCheck },
+        {
+          id: 'financial',
+          label: 'Financeiro',
+          icon: Wallet,
+          children: [{ id: 'financial-insurances', label: 'Convênios' }],
+        },
         {
           id: 'documents-library',
           label: 'Documentos',
@@ -392,8 +400,11 @@ export default function App() {
 
   const handleSelectTab = (nextTab: string) => {
     if (nextTab === 'clinic-config') setActiveTab('clinic-rules');
-    else if (nextTab === 'documents-library') setActiveTab('documents-templates');
-    else setActiveTab(nextTab);
+    else if (nextTab === 'financial' && user.activeRole === UserRole.RECEPTION) {
+      setActiveTab('financial-insurances');
+    } else if (nextTab === 'documents-library') {
+      setActiveTab(user.activeRole === UserRole.CLINIC_MANAGER ? 'documents-issue' : 'documents-templates');
+    } else setActiveTab(nextTab);
   };
 
   return (
@@ -525,10 +536,19 @@ export default function App() {
         )}
 
         {/* FINANCIAL */}
-        {(activeTab === 'financial' || activeTab === 'financial-services') && (
+        {(activeTab === 'financial' ||
+          activeTab === 'financial-services' ||
+          (activeTab === 'financial-insurances' &&
+            (user.activeRole === UserRole.CLINIC_MANAGER || user.activeRole === UserRole.RECEPTION))) && (
           <FinancialView
             activeRole={user.activeRole}
-            section={activeTab === 'financial-services' ? 'services' : 'overview'}
+            section={
+              activeTab === 'financial-insurances'
+                ? 'insurances'
+                : activeTab === 'financial-services'
+                ? 'services'
+                : 'overview'
+            }
             onToast={showToast}
           />
         )}
@@ -574,8 +594,9 @@ export default function App() {
           user.activeRole === UserRole.RECEPTION ||
           user.activeRole === UserRole.PROFESSIONAL) &&
           [
-            'documents-library',
-            'documents-templates',
+            ...(user.activeRole !== UserRole.CLINIC_MANAGER
+              ? ['documents-library', 'documents-templates']
+              : []),
             'documents-issue',
             'documents-verify',
             ...(user.activeRole !== UserRole.RECEPTION ? ['documents-cids'] : []),

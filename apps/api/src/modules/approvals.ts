@@ -81,6 +81,7 @@ export function createApprovalsRouter(db: AppDatabase, notifCfg?: NotificationRu
         phone: string;
         cpf_masked: string | null;
         birth_date: string | null;
+        insurance_info: string | null;
         specialty: string | null;
         council_type: string | null;
         council_number: string | null;
@@ -155,8 +156,8 @@ export function createApprovalsRouter(db: AppDatabase, notifCfg?: NotificationRu
             await tx.execute(
               `INSERT INTO patients (
                  id, tenant_id, user_id, full_name, birth_date, cpf_masked, phone, email,
-                 contact_preference, communication_consent, created_at
-               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'WHATSAPP', 1, ?)`,
+                 contact_preference, communication_consent, insurance_info, created_at
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'WHATSAPP', 1, ?, ?)`,
               [
                 `pat-${crypto.randomUUID().slice(0, 8)}`,
                 reg.tenant_id,
@@ -166,6 +167,7 @@ export function createApprovalsRouter(db: AppDatabase, notifCfg?: NotificationRu
                 reg.cpf_masked,
                 reg.phone,
                 reg.email,
+                reg.insurance_info || null,
                 nowIso,
               ]
             );

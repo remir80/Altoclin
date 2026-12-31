@@ -68,6 +68,25 @@ export function createAuthRouter(db: AppDatabase, cfg: AuthRouterConfig = {}): R
     })
   );
 
+  // Lista pública mínima de convênios ativos aceitos pela clínica selecionada no autocadastro
+  router.get(
+    '/public/clinics/:clinicId/insurances',
+    asyncRoute(async (req, res) => {
+      const clinic = await db.queryOne<{ id: string }>(
+        `SELECT id FROM clinics WHERE id = ? AND subscription_status IN ('ACTIVE', 'TRIAL')`,
+        [req.params.clinicId]
+      );
+      if (!clinic) {
+        return res.status(404).json({ error: 'Clínica não encontrada ou indisponível.' });
+      }
+      const insurances = await db.queryAll<{ id: string; name: string }>(
+        `SELECT id, name FROM clinic_insurances WHERE tenant_id = ? AND active = 1 ORDER BY LOWER(name) ASC`,
+        [clinic.id]
+      );
+      res.json({ insurances });
+    })
+  );
+
   // Autocadastro: Sou Paciente ou Sou Profissional -> sempre PENDING_APPROVAL
   router.post(
     '/register',
@@ -128,8 +147,8 @@ export function createAuthRouter(db: AppDatabase, cfg: AuthRouterConfig = {}): R
         await tx.execute(
           `INSERT INTO self_registrations (
              id, tenant_id, user_id, user_type, full_name, email, phone, cpf_masked, birth_date,
-             specialty, council_type, council_number, council_uf, status, created_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING_APPROVAL', ?)`,
+             insurance_info, specialty, council_type, council_number, council_uf, status, created_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING_APPROVAL', ?)`,
           [
             regId,
             clinic.id,
@@ -140,6 +159,7 @@ export function createAuthRouter(db: AppDatabase, cfg: AuthRouterConfig = {}): R
             data.phone.trim(),
             cpfMasked,
             data.birthDate || null,
+            data.userType === 'PATIENT' ? data.insuranceInfo?.trim() || null : null,
             data.specialty?.trim() || null,
             data.councilType || null,
             data.councilNumber?.trim() || null,
