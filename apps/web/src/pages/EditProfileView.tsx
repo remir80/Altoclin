@@ -3,6 +3,7 @@ import { Bell, CheckCircle2, Eye, EyeOff, ShieldCheck, Stethoscope, User } from 
 import { api } from '../api/client.ts';
 import {
   CouncilType,
+  formatCouncilNumber,
   ROLE_LABELS,
   updateProfileSchema,
   type AuthUserDTO,
@@ -421,7 +422,10 @@ export function EditProfileView({
                   required
                   value={form.councilNumber}
                   onChange={(e) => {
-                    setForm({ ...form, councilNumber: e.target.value });
+                    setForm({
+                      ...form,
+                      councilNumber: formatCouncilNumber(form.councilType, e.target.value),
+                    });
                     clearFieldError('councilNumber');
                   }}
                   className={`${inputClassName} font-mono`}

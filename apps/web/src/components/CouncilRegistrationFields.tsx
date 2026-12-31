@@ -3,6 +3,7 @@ import { AlertTriangle, CheckCircle2, ExternalLink, Loader2, Plus, ShieldCheck, 
 import {
   BRAZILIAN_UFS,
   COUNCIL_META,
+  formatCouncilNumber,
   inferCouncilTypeFromSpecialty,
   SPECIALTY_COUNCIL_MAP,
   type CouncilType,
@@ -323,9 +324,10 @@ export function CouncilRegistrationFields({
                   required
                   value={councilNumber}
                   onChange={(e) => {
+                    const formatted = formatCouncilNumber(resolvedCouncil, e.target.value);
                     setResult(null);
                     onChange({
-                      councilNumber: e.target.value,
+                      councilNumber: formatted,
                       verifiedByManager: false,
                       verifiedAtDate: '',
                       acknowledged: false,

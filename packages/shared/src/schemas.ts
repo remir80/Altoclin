@@ -25,6 +25,98 @@ const COUNCIL_FORMAT_RULES: Record<string, { regex: RegExp; example: string }> =
   OUTRO: { regex: /^[A-Za-z0-9./-]{3,25}$/, example: '12345' },
 };
 
+export function formatCouncilNumber(
+  councilType?: string | null,
+  rawValue?: string | null
+): string {
+  const type = (councilType || 'OUTRO').trim();
+  const normalized = (rawValue || '').replace(/[–—−]/g, '-').trimStart();
+  if (!normalized) return '';
+
+  const formatDigitsWithLetterSuffix = (
+    maxDigits: number,
+    maxLetters: number
+  ): string => {
+    const compact = normalized.replace(/\s+/g, '');
+    const m = compact.match(/^(\d*)(-?)([A-Za-z]*)/);
+    if (!m) return '';
+    const digits = (m[1] || '').slice(0, maxDigits);
+    const hasDash = m[2] === '-';
+    const letters = (m[3] || '').toUpperCase().slice(0, maxLetters);
+    if (!digits) return '';
+    if (letters) return `${digits}-${letters}`;
+    if (hasDash && digits.length >= 4) return `${digits}-`;
+    return digits;
+  };
+
+  switch (type) {
+    case CouncilType.CRP: {
+      const compact = normalized.replace(/\s+/g, '');
+      const m = compact.match(/^([\d/]*)(?:(-)([A-Za-z0-9]*))?/);
+      const numericRaw = (m?.[1] || '').replace(/\D+/g, '').slice(0, 9);
+      const hasSuffixDash = m?.[2] === '-';
+      const suffix = (m?.[3] || '').toUpperCase().slice(0, 4);
+      if (!numericRaw) return '';
+      const formattedBase =
+        numericRaw.length > 2
+          ? `${numericRaw.slice(0, 2)}/${numericRaw.slice(2, 9)}`
+          : numericRaw;
+      if (suffix) return `${formattedBase}-${suffix}`;
+      if (hasSuffixDash && numericRaw.length >= 6) return `${formattedBase}-`;
+      return formattedBase;
+    }
+
+    case CouncilType.CRM:
+      return formatDigitsWithLetterSuffix(7, 2);
+
+    case CouncilType.CREFITO:
+    case CouncilType.COFFITO:
+      return formatDigitsWithLetterSuffix(7, 2);
+
+    case CouncilType.COREN:
+      return formatDigitsWithLetterSuffix(7, 4);
+
+    case CouncilType.CRFa: {
+      const compact = normalized.replace(/\s+/g, '');
+      if (compact.includes('-')) {
+        const parts = compact.split('-');
+        const region = (parts[0] || '').replace(/\D+/g, '').slice(0, 2);
+        const number = (parts[1] || '').replace(/\D+/g, '').slice(0, 6);
+        const extra = (parts[2] || '').replace(/\D+/g, '').slice(0, 1);
+        if (!region) return '';
+        if (parts.length >= 3 && number) {
+          return extra ? `${region}-${number}-${extra}` : `${region}-${number}-`;
+        }
+        return number ? `${region}-${number}` : `${region}-`;
+      }
+      const digits = compact.replace(/\D+/g, '').slice(0, 7);
+      if (digits.length <= 1) return digits;
+      return `${digits.slice(0, 1)}-${digits.slice(1, 7)}`;
+    }
+
+    case CouncilType.CRN: {
+      const compact = normalized.replace(/\s+/g, '');
+      if (compact.includes('-')) {
+        const parts = compact.split('-');
+        const region = (parts[0] || '').replace(/\D+/g, '').slice(0, 2);
+        const number = (parts[1] || '').replace(/\D+/g, '').slice(0, 6);
+        if (!region) return '';
+        return number ? `${region}-${number}` : `${region}-`;
+      }
+      const digits = compact.replace(/\D+/g, '').slice(0, 8);
+      if (digits.length <= 1) return digits;
+      if (digits.startsWith('10') || digits.startsWith('11')) {
+        if (digits.length === 2) return digits;
+        return `${digits.slice(0, 2)}-${digits.slice(2, 8)}`;
+      }
+      return `${digits.slice(0, 1)}-${digits.slice(1, 7)}`;
+    }
+
+    default:
+      return normalized.replace(/[^A-Za-z0-9./-]/g, '').toUpperCase().slice(0, 25);
+  }
+}
+
 export function validateCouncilRegistration(
   councilType?: string | null,
   councilNumber?: string | null,
