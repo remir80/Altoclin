@@ -10,6 +10,7 @@ import {
   FinancialEntryStatus,
   FinancialEntryType,
   SubscriptionStatus,
+  TOP_BRAZILIAN_INSURANCES,
   UserRole,
 } from '../../../../packages/shared/src/index.ts';
 import { ensureStandardDocumentTemplatesForTenant } from '../lib/document-catalog.ts';
@@ -61,6 +62,37 @@ export async function ensurePart2Seeded(db: AppDatabase): Promise<void> {
              id, tenant_id, specialty_name, title, description, fields_json, is_system_default, active, created_by, updated_at, created_at
            ) VALUES (?, ?, ?, ?, ?, ?, 1, 1, 'system', ?, ?)`,
           [id, clinic.id, tpl.specialtyName, tpl.title, tpl.description, JSON.stringify(tpl.fields), nowIso, nowIso]
+        );
+      }
+    }
+  }
+  await ensureDefaultInsurancesSeeded(db);
+}
+
+export async function ensureDefaultInsurancesSeeded(db: AppDatabase | { queryAll: AppDatabase['queryAll']; queryOne: AppDatabase['queryOne']; execute: AppDatabase['execute'] }): Promise<void> {
+  const clinics = await db.queryAll<{ id: string }>('SELECT id FROM clinics');
+  if (clinics.length === 0) return;
+  const nowIso = new Date().toISOString();
+  for (const clinic of clinics) {
+    const row = await db.queryOne<{ cnt: number }>(
+      'SELECT COUNT(*) AS cnt FROM clinic_insurances WHERE tenant_id = ?',
+      [clinic.id]
+    );
+    if (Number(row?.cnt ?? 0) === 0) {
+      for (let i = 0; i < TOP_BRAZILIAN_INSURANCES.length; i++) {
+        const plan = TOP_BRAZILIAN_INSURANCES[i];
+        await db.execute(
+          `INSERT INTO clinic_insurances (id, tenant_id, name, code, notes, active, created_by_user_id, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, 1, 'system', ?, ?)`,
+          [
+            `ins-${clinic.id.replace(/^tenant-/, '')}-top-${i + 1}`,
+            clinic.id,
+            plan.name,
+            plan.code,
+            plan.notes,
+            nowIso,
+            nowIso,
+          ]
         );
       }
     }
@@ -424,5 +456,6 @@ export async function seedIfEmpty(db: AppDatabase): Promise<void> {
 
     await ensureStandardDocumentTemplatesForTenant(tx, 'tenant-equilibrio');
     await ensureStandardDocumentTemplatesForTenant(tx, 'tenant-viverbem');
+    await ensureDefaultInsurancesSeeded(tx);
   });
 }

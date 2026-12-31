@@ -41,11 +41,30 @@ export type CouncilType = (typeof CouncilType)[keyof typeof CouncilType];
 export const CouncilVerificationStatus = {
   PENDING: 'PENDING',
   VERIFIED: 'VERIFIED',
+  IRREGULAR_ACKNOWLEDGED: 'IRREGULAR_ACKNOWLEDGED',
   REJECTED: 'REJECTED',
   EXPIRED: 'EXPIRED',
 } as const;
 export type CouncilVerificationStatus =
   (typeof CouncilVerificationStatus)[keyof typeof CouncilVerificationStatus];
+
+export const BRAZILIAN_UFS = [
+  'AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO',
+  'MA', 'MT', 'MS', 'MG', 'PA', 'PB', 'PR', 'PE', 'PI',
+  'RJ', 'RN', 'RR', 'RS', 'SC', 'SE', 'SP', 'TO',
+] as const;
+
+export const TOP_BRAZILIAN_INSURANCES: ReadonlyArray<{
+  name: string;
+  code: string | null;
+  notes: string;
+}> = [
+  { name: 'Unimed', code: null, notes: 'Sistema cooperativo nacional de saúde' },
+  { name: 'Bradesco Saúde', code: '005711', notes: 'Plano de saúde nacional' },
+  { name: 'Amil', code: '326305', notes: 'Plano de saúde nacional' },
+  { name: 'SulAmérica Saúde', code: '006246', notes: 'Plano de saúde nacional' },
+  { name: 'Hapvida NotreDame Intermédica', code: '368253', notes: 'Plano de saúde nacional' },
+];
 
 export const AppointmentStatus = {
   SCHEDULED: 'SCHEDULED',

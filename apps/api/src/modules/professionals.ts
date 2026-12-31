@@ -9,9 +9,81 @@ import {
   AccountStatus,
   CouncilVerificationStatus,
   createUserSchema,
+  updateProfessionalSchema,
   updateUserRolesSchema,
   UserRole,
+  validateCouncilRegistration,
 } from '../../../../packages/shared/src/index.ts';
+
+function resolveCouncilVerification(params: {
+  specialty?: string | null;
+  councilType?: string | null;
+  councilNumber?: string | null;
+  councilUf?: string | null;
+  councilIrregularAcknowledged?: boolean;
+  councilIrregularNotes?: string | null;
+  contextLabel: string;
+}):
+  | { ok: true; status: CouncilVerificationStatus; evidence: string; specialty: string; councilType: string; councilNumber: string; councilUf: string }
+  | { ok: false; error: string; code: string; details: Record<string, string[]> } {
+  const specialty = (params.specialty || '').trim();
+  const councilType = (params.councilType || '').trim();
+  const councilNumber = (params.councilNumber || '').trim();
+  const councilUf = (params.councilUf || '').trim().toUpperCase();
+
+  const details: Record<string, string[]> = {};
+  if (specialty.length < 2) details.specialty = ['Informe a especialidade profissional.'];
+  if (councilType.length < 2) details.councilType = ['Informe o conselho profissional.'];
+  if (!councilNumber || councilNumber.toLowerCase() === 'pendente' || councilNumber.length < 3) {
+    details.councilNumber = ['Informe o número de registro no conselho.'];
+  }
+  if (councilUf.length !== 2) details.councilUf = ['Informe a UF do registro (2 letras).'];
+
+  if (Object.keys(details).length > 0) {
+    return {
+      ok: false,
+      error: 'Para atuar como Profissional de Saúde, preencha obrigatoriamente especialidade, conselho, número de registro e UF.',
+      code: 'COUNCIL_FIELDS_REQUIRED',
+      details,
+    };
+  }
+
+  const check = validateCouncilRegistration(councilType, councilNumber, councilUf);
+  if (params.councilIrregularAcknowledged) {
+    const note = (params.councilIrregularNotes || '').trim();
+    const baseMsg = check.valid
+      ? 'Gestor registrou ciência de situação não regular no conselho — alerta mantido até regularização.'
+      : `Gestor registrou ciência de registro pendente/fora do padrão (${check.error}) — alerta mantido até regularização.`;
+    return {
+      ok: true,
+      status: CouncilVerificationStatus.IRREGULAR_ACKNOWLEDGED,
+      evidence: note ? `${baseMsg} Observação: ${note}` : baseMsg,
+      specialty,
+      councilType,
+      councilNumber,
+      councilUf,
+    };
+  }
+
+  if (!check.valid) {
+    return {
+      ok: false,
+      error: `${check.error} Se o registro ainda não estiver regular, marque a caixa de ciência para salvar com alerta.`,
+      code: 'COUNCIL_INVALID_FORMAT',
+      details: { councilNumber: [check.error || 'Registro profissional inválido.'] },
+    };
+  }
+
+  return {
+    ok: true,
+    status: CouncilVerificationStatus.VERIFIED,
+    evidence: params.contextLabel,
+    specialty,
+    councilType,
+    councilNumber,
+    councilUf,
+  };
+}
 
 export function createProfessionalsAndUsersRouter(db: AppDatabase): Router {
   const router = Router();
@@ -135,14 +207,320 @@ export function createProfessionalsAndUsersRouter(db: AppDatabase): Router {
         [tenantId]
       );
 
+      const profs = await db.queryAll<{
+        id: string;
+        userId: string;
+        specialty: string;
+        councilType: string;
+        councilNumber: string;
+        councilUf: string;
+        verificationStatus: string;
+        verificationEvidence: string | null;
+        active: number;
+      }>(
+        `SELECT id, user_id AS "userId", specialty, council_type AS "councilType",
+                council_number AS "councilNumber", council_uf AS "councilUf",
+                verification_status AS "verificationStatus",
+                verification_evidence AS "verificationEvidence", active
+         FROM professionals WHERE tenant_id = ?`,
+        [tenantId]
+      );
+
       res.json({
-        users: users.map((u) => ({
-          ...u,
-          mfaEnabled: Boolean(u.mfaEnabled),
-          emailVerified: Boolean(u.emailVerified),
-          roles: roles.filter((r) => r.userId === u.id).map((r) => r.role),
-        })),
+        users: users.map((u) => {
+          const p = profs.find((x) => x.userId === u.id);
+          return {
+            ...u,
+            mfaEnabled: Boolean(u.mfaEnabled),
+            emailVerified: Boolean(u.emailVerified),
+            roles: roles.filter((r) => r.userId === u.id).map((r) => r.role),
+            professional: p ? { ...p, active: Boolean(p.active) } : null,
+          };
+        }),
       });
+    })
+  );
+
+  // Gestor: editar dados cadastrais e registro profissional
+  router.patch(
+    '/professionals/:professionalId',
+    requirePermission(db, 'professionals:manage'),
+    asyncRoute(async (req: AuthedRequest, res) => {
+      const auth = req.auth!;
+      const tenantId = auth.tenantId!;
+      const current = await db.queryOne<{
+        id: string;
+        tenant_id: string;
+        user_id: string;
+        full_name: string;
+        specialty: string;
+        council_type: string;
+        council_number: string;
+        council_uf: string;
+        verification_status: string;
+        verification_evidence: string | null;
+        commission_rate_bps: number;
+        active: number;
+      }>('SELECT * FROM professionals WHERE id = ?', [req.params.professionalId]);
+
+      if (!current || current.tenant_id !== tenantId) {
+        return res.status(404).json({ error: 'Profissional não encontrado nesta clínica.' });
+      }
+
+      const parsed = updateProfessionalSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({
+          error: parsed.error.issues[0]?.message || 'Dados inválidos para atualizar profissional.',
+          details: parsed.error.flatten().fieldErrors,
+        });
+      }
+
+      const d = parsed.data;
+      const nextEmail = d.email ? d.email.trim().toLowerCase() : undefined;
+      if (nextEmail) {
+        const dup = await db.queryOne<{ id: string }>(
+          'SELECT id FROM users WHERE LOWER(email) = ? AND id != ?',
+          [nextEmail, current.user_id]
+        );
+        if (dup) {
+          return res.status(409).json({
+            error: 'Já existe outro usuário cadastrado com este e-mail.',
+            details: { email: ['E-mail já está em uso.'] },
+          });
+        }
+      }
+
+      const nextName = d.fullName ?? current.full_name;
+      const nextSpecialty = d.specialty ?? current.specialty;
+      const nextCouncilType = d.councilType ?? current.council_type;
+      const nextCouncilNumber = d.councilNumber ?? current.council_number;
+      const nextCouncilUf = (d.councilUf ?? current.council_uf).toUpperCase();
+      const nextCommission = d.commissionRateBps ?? current.commission_rate_bps;
+      const nextActive = d.active !== undefined ? (d.active ? 1 : 0) : current.active;
+
+      const councilTouched =
+        d.specialty !== undefined ||
+        d.councilType !== undefined ||
+        d.councilNumber !== undefined ||
+        d.councilUf !== undefined ||
+        d.councilIrregularAcknowledged !== undefined ||
+        d.councilIrregularNotes !== undefined;
+
+      let nextVerificationStatus = current.verification_status;
+      let nextEvidence = current.verification_evidence;
+      let verifiedAtUpdate: string | null | undefined;
+      let verifiedByUpdate: string | null | undefined;
+
+      const nowIso = new Date().toISOString();
+      if (councilTouched) {
+        const resolved = resolveCouncilVerification({
+          specialty: nextSpecialty,
+          councilType: nextCouncilType,
+          councilNumber: nextCouncilNumber,
+          councilUf: nextCouncilUf,
+          councilIrregularAcknowledged: d.councilIrregularAcknowledged,
+          councilIrregularNotes: d.councilIrregularNotes,
+          contextLabel: 'Registro validado pelo gestor ao editar profissional.',
+        });
+        if (!resolved.ok) {
+          return res.status(400).json({
+            error: resolved.error,
+            code: resolved.code,
+            details: resolved.details,
+          });
+        }
+        nextVerificationStatus = resolved.status;
+        nextEvidence = resolved.evidence;
+        verifiedAtUpdate = nowIso;
+        verifiedByUpdate = auth.userId;
+      }
+
+      await withTransaction(db, async (tx) => {
+        await tx.execute(
+          `UPDATE professionals
+           SET full_name = ?, specialty = ?, council_type = ?, council_number = ?, council_uf = ?,
+               verification_status = ?, verification_evidence = ?,
+               verified_at = COALESCE(?, verified_at),
+               verified_by_user_id = COALESCE(?, verified_by_user_id),
+               commission_rate_bps = ?, active = ?
+           WHERE id = ? AND tenant_id = ?`,
+          [
+            nextName,
+            nextSpecialty,
+            nextCouncilType,
+            nextCouncilNumber,
+            nextCouncilUf,
+            nextVerificationStatus,
+            nextEvidence,
+            verifiedAtUpdate ?? null,
+            verifiedByUpdate ?? null,
+            nextCommission,
+            nextActive,
+            current.id,
+            tenantId,
+          ]
+        );
+
+        const userSets: string[] = [];
+        const userParams: Array<string | null> = [];
+        if (d.fullName !== undefined) {
+          userSets.push('name = ?');
+          userParams.push(nextName);
+        }
+        if (nextEmail !== undefined) {
+          userSets.push('email = ?');
+          userParams.push(nextEmail);
+        }
+        if (d.phone !== undefined) {
+          userSets.push('phone = ?');
+          userParams.push(d.phone ? d.phone.trim() : null);
+        }
+        if (userSets.length > 0) {
+          userParams.push(current.user_id);
+          await tx.execute(`UPDATE users SET ${userSets.join(', ')} WHERE id = ?`, userParams);
+        }
+
+        await recordAudit(tx, {
+          tenantId,
+          actorUserId: auth.userId,
+          actorRole: auth.activeRole,
+          action:
+            nextVerificationStatus === CouncilVerificationStatus.IRREGULAR_ACKNOWLEDGED
+              ? 'PROFESSIONAL_COUNCIL_IRREGULAR_ACKNOWLEDGED'
+              : 'PROFESSIONAL_UPDATED',
+          resourceType: 'PROFESSIONAL',
+          resourceId: current.id,
+          outcome: 'ALLOWED',
+          details: {
+            fullName: nextName,
+            specialty: nextSpecialty,
+            councilType: nextCouncilType,
+            councilUf: nextCouncilUf,
+            verificationStatus: nextVerificationStatus,
+            active: Boolean(nextActive),
+          },
+        });
+      });
+
+      res.json({
+        message: 'Profissional atualizado com sucesso.',
+        verificationStatus: nextVerificationStatus,
+      });
+    })
+  );
+
+  // Gestor: ativar / desativar profissional
+  router.patch(
+    '/professionals/:professionalId/status',
+    requirePermission(db, 'professionals:manage'),
+    asyncRoute(async (req: AuthedRequest, res) => {
+      const auth = req.auth!;
+      const tenantId = auth.tenantId!;
+      const current = await db.queryOne<{ id: string; tenant_id: string; full_name: string }>(
+        'SELECT id, tenant_id, full_name FROM professionals WHERE id = ?',
+        [req.params.professionalId]
+      );
+      if (!current || current.tenant_id !== tenantId) {
+        return res.status(404).json({ error: 'Profissional não encontrado nesta clínica.' });
+      }
+      if (typeof req.body?.active !== 'boolean') {
+        return res.status(400).json({ error: 'Informe o status ativo/inativo (boolean).' });
+      }
+      const nextActive = req.body.active ? 1 : 0;
+      await db.execute('UPDATE professionals SET active = ? WHERE id = ? AND tenant_id = ?', [
+        nextActive,
+        current.id,
+        tenantId,
+      ]);
+      await recordAudit(db, {
+        tenantId,
+        actorUserId: auth.userId,
+        actorRole: auth.activeRole,
+        action: 'PROFESSIONAL_STATUS_CHANGED',
+        resourceType: 'PROFESSIONAL',
+        resourceId: current.id,
+        outcome: 'ALLOWED',
+        details: { active: req.body.active },
+      });
+      res.json({
+        active: req.body.active,
+        message: req.body.active ? 'Profissional ativado com sucesso.' : 'Profissional desativado com sucesso.',
+      });
+    })
+  );
+
+  // Gestor: excluir profissional (bloqueia se houver histórico clínico ou agendamentos)
+  router.delete(
+    '/professionals/:professionalId',
+    requirePermission(db, 'professionals:manage'),
+    asyncRoute(async (req: AuthedRequest, res) => {
+      const auth = req.auth!;
+      const tenantId = auth.tenantId!;
+      const current = await db.queryOne<{ id: string; tenant_id: string; user_id: string; full_name: string }>(
+        'SELECT id, tenant_id, user_id, full_name FROM professionals WHERE id = ?',
+        [req.params.professionalId]
+      );
+      if (!current || current.tenant_id !== tenantId) {
+        return res.status(404).json({ error: 'Profissional não encontrado nesta clínica.' });
+      }
+
+      const [apptCount, recordCount, finCount] = await Promise.all([
+        db.queryOne<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM appointments WHERE professional_id = ? AND tenant_id = ?', [current.id, tenantId]),
+        db.queryOne<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM clinical_records WHERE professional_id = ? AND tenant_id = ?', [current.id, tenantId]),
+        db.queryOne<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM financial_entries WHERE professional_id = ? AND tenant_id = ?', [current.id, tenantId]),
+      ]);
+
+      const totalLinks =
+        Number(apptCount?.cnt ?? 0) +
+        Number(recordCount?.cnt ?? 0) +
+        Number(finCount?.cnt ?? 0);
+
+      if (totalLinks > 0) {
+        return res.status(409).json({
+          error:
+            'Este profissional possui agendamentos, prontuários ou lançamentos financeiros vinculados e não pode ser excluído definitivamente. Use a opção Desativar para preservar o histórico e a auditoria.',
+          code: 'PROFESSIONAL_HAS_HISTORY',
+        });
+      }
+
+      await withTransaction(db, async (tx) => {
+        await tx.execute('DELETE FROM professionals WHERE id = ? AND tenant_id = ?', [current.id, tenantId]);
+        await tx.execute('DELETE FROM user_roles WHERE user_id = ? AND tenant_id = ? AND role = ?', [
+          current.user_id,
+          tenantId,
+          UserRole.PROFESSIONAL,
+        ]);
+
+        const remainingRoles = await tx.queryAll<{ role: string }>(
+          'SELECT role FROM user_roles WHERE user_id = ? AND tenant_id = ?',
+          [current.user_id, tenantId]
+        );
+        if (remainingRoles.length > 0) {
+          await tx.execute(
+            'UPDATE sessions SET active_role = ? WHERE user_id = ? AND active_role = ? AND revoked_at IS NULL',
+            [remainingRoles[0].role, current.user_id, UserRole.PROFESSIONAL]
+          );
+        } else {
+          await tx.execute('UPDATE users SET status = ? WHERE id = ?', [AccountStatus.SUSPENDED, current.user_id]);
+          await tx.execute('UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL', [
+            new Date().toISOString(),
+            current.user_id,
+          ]);
+        }
+
+        await recordAudit(tx, {
+          tenantId,
+          actorUserId: auth.userId,
+          actorRole: auth.activeRole,
+          action: 'PROFESSIONAL_DELETED',
+          resourceType: 'PROFESSIONAL',
+          resourceId: current.id,
+          outcome: 'ALLOWED',
+          details: { fullName: current.full_name, keptUserAccount: remainingRoles.length > 0 },
+        });
+      });
+
+      res.json({ message: 'Profissional excluído com sucesso.' });
     })
   );
 
@@ -163,6 +541,26 @@ export function createProfessionalsAndUsersRouter(db: AppDatabase): Router {
         return res.status(409).json({ error: 'E-mail já cadastrado.' });
       }
 
+      let resolvedProf: ReturnType<typeof resolveCouncilVerification> | null = null;
+      if (d.roles.includes(UserRole.PROFESSIONAL)) {
+        resolvedProf = resolveCouncilVerification({
+          specialty: d.specialty,
+          councilType: d.councilType,
+          councilNumber: d.councilNumber,
+          councilUf: d.councilUf,
+          councilIrregularAcknowledged: d.councilIrregularAcknowledged,
+          councilIrregularNotes: d.councilIrregularNotes,
+          contextLabel: 'Verificado pelo gestor no cadastro administrativo.',
+        });
+        if (!resolvedProf.ok) {
+          return res.status(400).json({
+            error: resolvedProf.error,
+            code: resolvedProf.code,
+            details: resolvedProf.details,
+          });
+        }
+      }
+
       const userId = crypto.randomUUID();
       const nowIso = new Date().toISOString();
 
@@ -180,7 +578,7 @@ export function createProfessionalsAndUsersRouter(db: AppDatabase): Router {
           );
         }
 
-        if (d.roles.includes(UserRole.PROFESSIONAL)) {
+        if (resolvedProf && resolvedProf.ok) {
           const defaultSchedule = [
             { dayOfWeek: 0, startTime: '00:00', endTime: '00:00', enabled: false },
             { dayOfWeek: 1, startTime: '08:00', endTime: '18:00', enabled: true },
@@ -201,14 +599,14 @@ export function createProfessionalsAndUsersRouter(db: AppDatabase): Router {
               tenantId,
               userId,
               d.name,
-              d.specialty || 'Multiprofissional',
-              d.councilType || 'CRP',
-              d.councilNumber || 'Pendente',
-              d.councilUf || 'SP',
-              d.councilNumber ? CouncilVerificationStatus.VERIFIED : CouncilVerificationStatus.PENDING,
-              d.councilNumber ? auth.userId : null,
-              d.councilNumber ? nowIso : null,
-              d.councilNumber ? 'Verificado pelo gestor no cadastro administrativo.' : null,
+              resolvedProf.specialty,
+              resolvedProf.councilType,
+              resolvedProf.councilNumber,
+              resolvedProf.councilUf,
+              resolvedProf.status,
+              auth.userId,
+              nowIso,
+              resolvedProf.evidence,
               JSON.stringify(defaultSchedule),
             ]
           );
@@ -218,11 +616,14 @@ export function createProfessionalsAndUsersRouter(db: AppDatabase): Router {
           tenantId,
           actorUserId: auth.userId,
           actorRole: auth.activeRole,
-          action: 'USER_CREATED',
+          action:
+            resolvedProf && resolvedProf.ok && resolvedProf.status === CouncilVerificationStatus.IRREGULAR_ACKNOWLEDGED
+              ? 'PROFESSIONAL_COUNCIL_IRREGULAR_ACKNOWLEDGED'
+              : 'USER_CREATED',
           resourceType: 'USER',
           resourceId: userId,
           outcome: 'ALLOWED',
-          details: { roles: d.roles },
+          details: { roles: d.roles, verificationStatus: resolvedProf && resolvedProf.ok ? resolvedProf.status : null },
         });
       });
 
@@ -306,6 +707,52 @@ export function createProfessionalsAndUsersRouter(db: AppDatabase): Router {
       const previousRoles = currentRoleRows.map((r) => r.role);
       const nowIso = new Date().toISOString();
 
+      const existingProfOutside = await db.queryOne<{
+        id: string;
+        specialty: string | null;
+        council_type: string | null;
+        council_number: string | null;
+        council_uf: string | null;
+      }>(
+        'SELECT id, specialty, council_type, council_number, council_uf FROM professionals WHERE user_id = ? AND tenant_id = ?',
+        [target.id, tenantId]
+      );
+
+      const hasValidExistingProf =
+        Boolean(existingProfOutside) &&
+        Boolean(existingProfOutside?.specialty?.trim()) &&
+        Boolean(existingProfOutside?.council_type?.trim()) &&
+        Boolean(existingProfOutside?.council_number?.trim()) &&
+        existingProfOutside!.council_number!.trim().toLowerCase() !== 'pendente' &&
+        Boolean(existingProfOutside?.council_uf?.trim());
+
+      const submittedCouncil =
+        parsed.data.specialty !== undefined ||
+        parsed.data.councilType !== undefined ||
+        parsed.data.councilNumber !== undefined ||
+        parsed.data.councilUf !== undefined ||
+        parsed.data.councilIrregularAcknowledged !== undefined;
+
+      let resolvedRoleProf: ReturnType<typeof resolveCouncilVerification> | null = null;
+      if (nextRoles.includes(UserRole.PROFESSIONAL) && (!hasValidExistingProf || submittedCouncil)) {
+        resolvedRoleProf = resolveCouncilVerification({
+          specialty: parsed.data.specialty ?? existingProfOutside?.specialty,
+          councilType: parsed.data.councilType ?? existingProfOutside?.council_type,
+          councilNumber: parsed.data.councilNumber ?? existingProfOutside?.council_number,
+          councilUf: parsed.data.councilUf ?? existingProfOutside?.council_uf,
+          councilIrregularAcknowledged: parsed.data.councilIrregularAcknowledged,
+          councilIrregularNotes: parsed.data.councilIrregularNotes,
+          contextLabel: 'Verificado pelo gestor ao atribuir função profissional.',
+        });
+        if (!resolvedRoleProf.ok) {
+          return res.status(400).json({
+            error: resolvedRoleProf.error,
+            code: resolvedRoleProf.code,
+            details: resolvedRoleProf.details,
+          });
+        }
+      }
+
       await withTransaction(db, async (tx) => {
         await tx.execute('DELETE FROM user_roles WHERE user_id = ? AND tenant_id = ?', [target.id, tenantId]);
         for (const role of nextRoles) {
@@ -322,8 +769,29 @@ export function createProfessionalsAndUsersRouter(db: AppDatabase): Router {
 
         if (nextRoles.includes(UserRole.PROFESSIONAL)) {
           if (existingProf) {
-            await tx.execute('UPDATE professionals SET active = 1 WHERE id = ?', [existingProf.id]);
-          } else {
+            if (resolvedRoleProf && resolvedRoleProf.ok) {
+              await tx.execute(
+                `UPDATE professionals
+                 SET specialty = ?, council_type = ?, council_number = ?, council_uf = ?,
+                     verification_status = ?, verified_by_user_id = ?, verified_at = ?,
+                     verification_evidence = ?, active = 1
+                 WHERE id = ?`,
+                [
+                  resolvedRoleProf.specialty,
+                  resolvedRoleProf.councilType,
+                  resolvedRoleProf.councilNumber,
+                  resolvedRoleProf.councilUf,
+                  resolvedRoleProf.status,
+                  auth.userId,
+                  nowIso,
+                  resolvedRoleProf.evidence,
+                  existingProf.id,
+                ]
+              );
+            } else {
+              await tx.execute('UPDATE professionals SET active = 1 WHERE id = ?', [existingProf.id]);
+            }
+          } else if (resolvedRoleProf && resolvedRoleProf.ok) {
             const defaultSchedule = [
               { dayOfWeek: 0, startTime: '00:00', endTime: '00:00', enabled: false },
               { dayOfWeek: 1, startTime: '08:00', endTime: '18:00', enabled: true },
@@ -333,8 +801,6 @@ export function createProfessionalsAndUsersRouter(db: AppDatabase): Router {
               { dayOfWeek: 5, startTime: '08:00', endTime: '17:00', enabled: true },
               { dayOfWeek: 6, startTime: '08:00', endTime: '12:00', enabled: false },
             ];
-            const councilNumber = parsed.data.councilNumber?.trim() || 'Pendente';
-            const hasCouncil = councilNumber !== 'Pendente';
             await tx.execute(
               `INSERT INTO professionals (
                  id, tenant_id, user_id, full_name, specialty, council_type, council_number, council_uf,
@@ -346,14 +812,14 @@ export function createProfessionalsAndUsersRouter(db: AppDatabase): Router {
                 tenantId,
                 target.id,
                 target.name,
-                parsed.data.specialty?.trim() || 'Multiprofissional',
-                parsed.data.councilType?.trim() || 'CRP',
-                councilNumber,
-                parsed.data.councilUf?.trim().toUpperCase() || 'SP',
-                hasCouncil ? CouncilVerificationStatus.VERIFIED : CouncilVerificationStatus.PENDING,
-                hasCouncil ? auth.userId : null,
-                hasCouncil ? nowIso : null,
-                hasCouncil ? 'Verificado pelo gestor ao atribuir função profissional.' : null,
+                resolvedRoleProf.specialty,
+                resolvedRoleProf.councilType,
+                resolvedRoleProf.councilNumber,
+                resolvedRoleProf.councilUf,
+                resolvedRoleProf.status,
+                auth.userId,
+                nowIso,
+                resolvedRoleProf.evidence,
                 JSON.stringify(defaultSchedule),
               ]
             );
@@ -376,11 +842,14 @@ export function createProfessionalsAndUsersRouter(db: AppDatabase): Router {
           tenantId,
           actorUserId: auth.userId,
           actorRole: auth.activeRole,
-          action: 'USER_ROLES_UPDATED',
+          action:
+            resolvedRoleProf && resolvedRoleProf.ok && resolvedRoleProf.status === CouncilVerificationStatus.IRREGULAR_ACKNOWLEDGED
+              ? 'PROFESSIONAL_COUNCIL_IRREGULAR_ACKNOWLEDGED'
+              : 'USER_ROLES_UPDATED',
           resourceType: 'USER',
           resourceId: target.id,
           outcome: 'ALLOWED',
-          details: { previousRoles, newRoles: nextRoles },
+          details: { previousRoles, newRoles: nextRoles, verificationStatus: resolvedRoleProf && resolvedRoleProf.ok ? resolvedRoleProf.status : null },
         });
       });
 

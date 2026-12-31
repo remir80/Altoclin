@@ -15,6 +15,7 @@ import {
   FinancialEntryType,
   formatCurrencyBRL,
   formatDateBR,
+  TOP_BRAZILIAN_INSURANCES,
   UserRole,
 } from '@conectaclin/shared';
 import { Button, ConfirmDialog, EmptyState, FormField, inputClassName, Modal, StatusIndicator } from '@conectaclin/ui';
@@ -358,6 +359,47 @@ export function FinancialView({
               </Button>
             )}
           </div>
+
+          {canManageInsurances && (() => {
+            const existingNames = new Set(insurances.map((i) => i.name.trim().toLowerCase()));
+            const missingTop = TOP_BRAZILIAN_INSURANCES.filter(
+              (p) => !existingNames.has(p.name.trim().toLowerCase())
+            );
+            if (missingTop.length === 0) return null;
+            return (
+              <div className="px-6 py-3.5 bg-[#F8FAF9] border-b border-[#EEF3F0] flex flex-col sm:flex-row sm:items-center gap-2.5">
+                <span className="text-[11px] font-semibold text-[#5B6962] shrink-0">
+                  Adicionar dos 5 planos mais conhecidos:
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {missingTop.map((plan) => (
+                    <button
+                      key={plan.name}
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          await api.post('/api/v1/financial/insurances', {
+                            name: plan.name,
+                            code: plan.code,
+                            notes: plan.notes,
+                            active: true,
+                          });
+                          onToast(`${plan.name} adicionado aos convênios.`);
+                          await loadInsurances();
+                        } catch (err: unknown) {
+                          onToast(err instanceof Error ? err.message : 'Erro ao adicionar convênio.', 'error');
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-white border border-[#DCE5E0] text-[#134E52] hover:bg-[#E8F3EE] hover:border-[#388D72]/50 transition-colors cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>{plan.name}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
 
           {insuranceLoading ? (
             <div className="p-6 text-xs text-[#68756F]">Carregando convênios...</div>

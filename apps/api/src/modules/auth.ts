@@ -991,6 +991,39 @@ export function createAuthRouter(db: AppDatabase, cfg: AuthRouterConfig = {}): R
         });
         return res.status(403).json({ error: 'Papel não atribuído a este usuário.' });
       }
+      if (role === UserRole.PROFESSIONAL) {
+        const prof = await db.queryOne<{
+          id: string;
+          specialty: string | null;
+          council_type: string | null;
+          council_number: string | null;
+          council_uf: string | null;
+          active: number;
+        }>(
+          'SELECT id, specialty, council_type, council_number, council_uf, active FROM professionals WHERE user_id = ?',
+          [auth.userId]
+        );
+        const hasValidReg =
+          Boolean(prof) &&
+          Boolean(prof?.specialty?.trim()) &&
+          Boolean(prof?.council_type?.trim()) &&
+          Boolean(prof?.council_number?.trim()) &&
+          prof!.council_number!.trim().toLowerCase() !== 'pendente' &&
+          Boolean(prof?.council_uf?.trim());
+        if (!hasValidReg) {
+          return res.status(400).json({
+            error:
+              'Para atuar como Profissional de Saúde, preencha primeiro os dados obrigatórios do registro profissional (especialidade, conselho, número e UF) em Configurações → Funções de Usuários.',
+            code: 'PROFESSIONAL_REGISTRATION_REQUIRED',
+          });
+        }
+        if (!prof!.active) {
+          return res.status(403).json({
+            error: 'Seu cadastro profissional está desativado nesta clínica.',
+            code: 'PROFESSIONAL_INACTIVE',
+          });
+        }
+      }
       await db.execute('UPDATE sessions SET active_role = ? WHERE id = ?', [role, auth.sessionId]);
       await recordAudit(db, {
         tenantId: auth.tenantId,

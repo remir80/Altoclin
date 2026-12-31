@@ -1,12 +1,57 @@
 import { z } from 'zod';
 import {
   AppointmentStatus,
+  BRAZILIAN_UFS,
   ClinicalShareCategory,
   CouncilType,
   FinancialEntryType,
   SubscriptionStatus,
   UserRole,
 } from './types.ts';
+
+export interface CouncilValidationResult {
+  valid: boolean;
+  error?: string;
+}
+
+const COUNCIL_FORMAT_RULES: Record<string, { regex: RegExp; example: string }> = {
+  CRP: { regex: /^(?:\d{2}\/\d{4,7}(?:-[A-Z0-9]{1,4})?|\d{4,8})$/i, example: '06/123456' },
+  CRM: { regex: /^\d{4,7}(?:-[A-Z]{2})?$/i, example: '145820' },
+  CRFa: { regex: /^(?:\d{1,2}-\d{4,6}(?:-\d)?|\d{4,7})$/i, example: '2-12345' },
+  CRN: { regex: /^(?:\d{1,2}-\d{3,6}|\d{4,7})$/i, example: '3-12345' },
+  CREFITO: { regex: /^\d{4,7}(?:-[A-Z]{1,2})?$/i, example: '123456-F' },
+  COFFITO: { regex: /^\d{4,7}(?:-[A-Z]{1,2})?$/i, example: '123456-TO' },
+  COREN: { regex: /^\d{4,7}(?:-[A-Z]{2,4})?$/i, example: '123456-ENF' },
+  OUTRO: { regex: /^[A-Za-z0-9./-]{3,25}$/, example: '12345' },
+};
+
+export function validateCouncilRegistration(
+  councilType?: string | null,
+  councilNumber?: string | null,
+  councilUf?: string | null
+): CouncilValidationResult {
+  const type = (councilType || '').trim();
+  const num = (councilNumber || '').trim();
+  const uf = (councilUf || '').trim().toUpperCase();
+
+  if (!type) {
+    return { valid: false, error: 'Informe o conselho profissional.' };
+  }
+  if (!uf || !(BRAZILIAN_UFS as readonly string[]).includes(uf)) {
+    return { valid: false, error: 'Informe uma UF brasileira válida (ex.: SP, RJ, MG).' };
+  }
+  if (!num || num.toLowerCase() === 'pendente' || num.length < 3) {
+    return { valid: false, error: 'Informe o número real de registro no conselho.' };
+  }
+  const rule = COUNCIL_FORMAT_RULES[type] || COUNCIL_FORMAT_RULES.OUTRO;
+  if (!rule.regex.test(num)) {
+    return {
+      valid: false,
+      error: `Formato inválido para ${type}. Use um registro válido (ex.: ${rule.example}).`,
+    };
+  }
+  return { valid: true };
+}
 
 export const loginSchema = z.object({
   email: z.string().email('E-mail inválido').max(160),
@@ -328,10 +373,12 @@ export const createUserSchema = z.object({
       ])
     )
     .min(1),
-  specialty: z.string().optional(),
-  councilType: z.string().optional(),
-  councilNumber: z.string().optional(),
-  councilUf: z.string().optional(),
+  specialty: z.string().max(100).optional(),
+  councilType: z.string().max(20).optional(),
+  councilNumber: z.string().max(40).optional(),
+  councilUf: z.string().max(2).optional(),
+  councilIrregularAcknowledged: z.boolean().optional(),
+  councilIrregularNotes: z.string().max(400).optional(),
 });
 
 export const updateUserRolesSchema = z.object({
@@ -350,6 +397,22 @@ export const updateUserRolesSchema = z.object({
   councilType: z.string().max(20).optional(),
   councilNumber: z.string().max(40).optional(),
   councilUf: z.string().max(2).optional(),
+  councilIrregularAcknowledged: z.boolean().optional(),
+  councilIrregularNotes: z.string().max(400).optional(),
+});
+
+export const updateProfessionalSchema = z.object({
+  fullName: z.string().trim().min(3, 'Nome completo deve ter ao menos 3 caracteres.').max(140).optional(),
+  email: z.string().trim().email('E-mail inválido.').max(160).optional(),
+  phone: z.string().trim().max(30).optional().nullable(),
+  specialty: z.string().trim().min(2, 'Especialidade obrigatória.').max(100).optional(),
+  councilType: z.string().trim().min(2, 'Conselho obrigatório.').max(20).optional(),
+  councilNumber: z.string().trim().min(3, 'Número de registro obrigatório.').max(40).optional(),
+  councilUf: z.string().trim().length(2, 'UF deve ter 2 letras.').optional(),
+  councilIrregularAcknowledged: z.boolean().optional(),
+  councilIrregularNotes: z.string().trim().max(400).optional().nullable(),
+  commissionRateBps: z.number().int().min(0).max(10000).optional(),
+  active: z.boolean().optional(),
 });
 
 export const specialtyFieldDefinitionSchema = z.object({

@@ -306,7 +306,10 @@ export async function checkProfessionalScheduleAccess(
     [userId, tenantId]
   );
 
-  if (!prof || prof.verification_status !== 'VERIFIED') {
+  if (
+    !prof ||
+    (prof.verification_status !== 'VERIFIED' && prof.verification_status !== 'IRREGULAR_ACKNOWLEDGED')
+  ) {
     return { allowed: false, reason: 'NOT_VERIFIED' };
   }
 

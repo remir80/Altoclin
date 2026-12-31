@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   Building2,
   Calendar,
   CheckCircle2,
@@ -84,16 +85,6 @@ function getNavForRole(role: UserRole): NavItem[] {
             { id: 'financial-insurances', label: 'Convênios' },
           ],
         },
-        {
-          id: 'documents-library',
-          label: 'Documentos',
-          icon: FileText,
-          children: [
-            { id: 'documents-issue', label: 'Emitir Administrativos' },
-            { id: 'documents-cids', label: 'Catálogo de CIDs' },
-            { id: 'documents-verify', label: 'Verificar Integridade' },
-          ],
-        },
         { id: 'audit', label: 'Auditoria', icon: ShieldCheck },
         {
           id: 'clinic-config',
@@ -102,7 +93,6 @@ function getNavForRole(role: UserRole): NavItem[] {
           children: [
             { id: 'clinic-rules', label: 'Regras Gerais da Clínica' },
             { id: 'user-roles', label: 'Funções de Usuários' },
-            { id: 'clinic-templates', label: 'Formulários Clínicos' },
             { id: 'clinic-subscription', label: 'Meu Plano' },
           ],
         },
@@ -156,6 +146,7 @@ function getNavForRole(role: UserRole): NavItem[] {
             { id: 'clinical-chart', label: 'Prontuário e Histórico' },
             { id: 'clinical-shares', label: 'Compartilhamentos' },
             { id: 'clinical-templates', label: 'Modelos por Especialidade' },
+            { id: 'clinic-templates', label: 'Formulários Clínicos' },
           ],
         },
         {
@@ -403,7 +394,7 @@ export default function App() {
     else if (nextTab === 'financial' && user.activeRole === UserRole.RECEPTION) {
       setActiveTab('financial-insurances');
     } else if (nextTab === 'documents-library') {
-      setActiveTab(user.activeRole === UserRole.CLINIC_MANAGER ? 'documents-issue' : 'documents-templates');
+      setActiveTab('documents-templates');
     } else setActiveTab(nextTab);
   };
 
@@ -433,6 +424,17 @@ export default function App() {
         pageTitle={pageTitle}
         pageSubtitle={pageSubtitle}
       >
+        {user.activeRole === UserRole.PROFESSIONAL && user.verificationStatus === 'IRREGULAR_ACKNOWLEDGED' && (
+          <div className="mb-5 flex items-start gap-3 px-4 py-3.5 rounded-2xl bg-[#FFFDF8] border border-[#E5C98B] text-[#7D5718] text-xs">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#B88424]" />
+            <div>
+              <p className="font-semibold">Alerta de registro profissional pendente de regularização</p>
+              <p className="mt-0.5">
+                Seu registro no conselho de classe consta como não regular/validado. Este alerta permanecerá ativo até a regularização junto à gestão da clínica.
+              </p>
+            </div>
+          </div>
+        )}
         {activeGroup && (
           <div className="mb-6 bg-white rounded-2xl border border-[#E3EAE6] px-5 sm:px-6 pt-5 pb-4 space-y-4">
             <div className="flex items-center gap-3">
@@ -488,7 +490,7 @@ export default function App() {
           />
         )}
 
-        {user.activeRole === UserRole.CLINIC_MANAGER && activeTab === 'clinic-templates' && (
+        {user.activeRole === UserRole.PROFESSIONAL && activeTab === 'clinic-templates' && (
           <SpecialtyTemplatesView onToast={showToast} />
         )}
 
@@ -590,16 +592,13 @@ export default function App() {
           )}
 
         {/* DOCUMENT LIBRARY, CUSTOM TEMPLATES & SIGNATURES (PART 4) */}
-        {(user.activeRole === UserRole.CLINIC_MANAGER ||
-          user.activeRole === UserRole.RECEPTION ||
-          user.activeRole === UserRole.PROFESSIONAL) &&
+        {(user.activeRole === UserRole.RECEPTION || user.activeRole === UserRole.PROFESSIONAL) &&
           [
-            ...(user.activeRole !== UserRole.CLINIC_MANAGER
-              ? ['documents-library', 'documents-templates']
-              : []),
+            'documents-library',
+            'documents-templates',
             'documents-issue',
             'documents-verify',
-            ...(user.activeRole !== UserRole.RECEPTION ? ['documents-cids'] : []),
+            ...(user.activeRole === UserRole.PROFESSIONAL ? ['documents-cids'] : []),
           ].includes(activeTab) && (
             <DocumentLibraryView
               section={activeTab as DocumentLibrarySection}
