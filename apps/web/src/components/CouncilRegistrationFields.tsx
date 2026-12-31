@@ -39,6 +39,8 @@ interface CouncilRegistrationFieldsProps {
   councilType: string;
   councilNumber: string;
   councilUf: string;
+  verifiedByManager?: boolean;
+  verifiedAtDate?: string;
   acknowledged?: boolean;
   notes?: string;
   fieldErrors?: Record<string, string[]>;
@@ -52,6 +54,8 @@ interface CouncilRegistrationFieldsProps {
     councilType?: string;
     councilNumber?: string;
     councilUf?: string;
+    verifiedByManager?: boolean;
+    verifiedAtDate?: string;
     acknowledged?: boolean;
     notes?: string;
   }) => void;
@@ -78,6 +82,8 @@ export function CouncilRegistrationFields({
   councilType,
   councilNumber,
   councilUf,
+  verifiedByManager = false,
+  verifiedAtDate = '',
   acknowledged = false,
   notes = '',
   fieldErrors = {},
@@ -195,8 +201,8 @@ export function CouncilRegistrationFields({
       };
       setResult(next);
       onValidationChange?.(next);
-      if (next.validated && acknowledged) {
-        onChange({ acknowledged: false });
+      if (next.validated && (acknowledged || verifiedByManager)) {
+        onChange({ acknowledged: false, verifiedByManager: false, verifiedAtDate: '' });
       }
     } catch {
       if (seq !== requestSeq.current) return;
@@ -274,6 +280,8 @@ export function CouncilRegistrationFields({
             onChange({
               specialty: selectedName,
               councilType: inferred,
+              verifiedByManager: false,
+              verifiedAtDate: '',
               acknowledged: false,
             });
             onClearFieldError?.('specialty');
@@ -316,7 +324,12 @@ export function CouncilRegistrationFields({
                   value={councilNumber}
                   onChange={(e) => {
                     setResult(null);
-                    onChange({ councilNumber: e.target.value, acknowledged: false });
+                    onChange({
+                      councilNumber: e.target.value,
+                      verifiedByManager: false,
+                      verifiedAtDate: '',
+                      acknowledged: false,
+                    });
                     onClearFieldError?.('councilNumber');
                   }}
                   onBlur={() => {
@@ -333,7 +346,12 @@ export function CouncilRegistrationFields({
                 value={hasUf ? normalizedUf : ''}
                 onChange={(e) => {
                   setResult(null);
-                  onChange({ councilUf: e.target.value, acknowledged: false });
+                  onChange({
+                    councilUf: e.target.value,
+                    verifiedByManager: false,
+                    verifiedAtDate: '',
+                    acknowledged: false,
+                  });
                   onClearFieldError?.('councilUf');
                 }}
                 className={`${selectCls} font-mono`}
@@ -390,26 +408,82 @@ export function CouncilRegistrationFields({
                   )}
                 </div>
               </div>
-              <label className="flex items-start gap-2.5 text-xs text-[#7D5718] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={acknowledged}
-                  onChange={(e) => onChange({ acknowledged: e.target.checked })}
-                  className="mt-0.5 rounded border-[#D8C29B]"
-                />
-                <span>
-                  <strong>Ciente, registrar mesmo assim e verificar com o profissional</strong>
-                </span>
-              </label>
-              {acknowledged && (
-                <input
-                  type="text"
-                  value={notes}
-                  onChange={(e) => onChange({ notes: e.target.value })}
-                  placeholder="Observação opcional..."
-                  className={inputCls}
-                />
-              )}
+
+              <div className="p-2.5 rounded-lg bg-[#EFF8F3] border border-[#B7DEC9] space-y-2">
+                <label className="flex items-start gap-2.5 text-xs text-[#175C43] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={verifiedByManager}
+                    onChange={(e) => {
+                      const nextChecked = e.target.checked;
+                      const today = new Date().toISOString().slice(0, 10);
+                      onChange({
+                        verifiedByManager: nextChecked,
+                        verifiedAtDate: nextChecked ? (verifiedAtDate || today) : '',
+                        ...(nextChecked ? { acknowledged: false } : {}),
+                      });
+                      onClearFieldError?.('councilVerifiedAtDate');
+                    }}
+                    className="mt-0.5 rounded border-[#8CC5A6] accent-[#1E7A56]"
+                  />
+                  <span>
+                    <strong>Registro Regular verificado pelo gestor no portal do Conselho</strong>
+                  </span>
+                </label>
+                {verifiedByManager && (
+                  <div className="pl-6">
+                    <FormField
+                      label="Data da checagem"
+                      required
+                      error={fieldErrors.councilVerifiedAtDate?.[0]}
+                    >
+                      <input
+                        type="date"
+                        required
+                        value={verifiedAtDate}
+                        onChange={(e) => {
+                          onChange({ verifiedAtDate: e.target.value });
+                          onClearFieldError?.('councilVerifiedAtDate');
+                        }}
+                        className={inputCls}
+                      />
+                    </FormField>
+                  </div>
+                )}
+              </div>
+
+              <div className="p-2.5 rounded-lg bg-[#FDF2F2] border border-[#EFC6C6] space-y-2">
+                <label className="flex items-start gap-2.5 text-xs text-[#9E2F2F] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={acknowledged}
+                    onChange={(e) => {
+                      const nextChecked = e.target.checked;
+                      onChange({
+                        acknowledged: nextChecked,
+                        ...(nextChecked ? { verifiedByManager: false, verifiedAtDate: '' } : {}),
+                      });
+                    }}
+                    className="mt-0.5 rounded border-[#DDA3A3] accent-[#C43C3C]"
+                  />
+                  <span>
+                    <strong>
+                      Registro Irregular, ou não aparece no portal do conselho. Ciente, registrar mesmo assim e verificar com o profissional
+                    </strong>
+                  </span>
+                </label>
+                {acknowledged && (
+                  <div className="pl-6">
+                    <input
+                      type="text"
+                      value={notes}
+                      onChange={(e) => onChange({ notes: e.target.value })}
+                      placeholder="Observação opcional..."
+                      className={inputCls}
+                    />
+                  </div>
+                )}
+              </div>
             </div>
           )}
 

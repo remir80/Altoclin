@@ -374,6 +374,11 @@ export const createUserSchema = z.object({
   councilUf: z.string().max(2).optional(),
   councilIrregularAcknowledged: z.boolean().optional(),
   councilIrregularNotes: z.string().max(400).optional(),
+  councilVerifiedByManager: z.boolean().optional(),
+  councilVerifiedAtDate: z
+    .union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data da checagem inválida.'), z.literal('')])
+    .optional()
+    .nullable(),
 });
 
 export const updateUserRolesSchema = z.object({
@@ -395,6 +400,11 @@ export const updateUserRolesSchema = z.object({
   councilUf: z.string().max(2).optional(),
   councilIrregularAcknowledged: z.boolean().optional(),
   councilIrregularNotes: z.string().max(400).optional(),
+  councilVerifiedByManager: z.boolean().optional(),
+  councilVerifiedAtDate: z
+    .union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data da checagem inválida.'), z.literal('')])
+    .optional()
+    .nullable(),
 });
 
 export const updateProfessionalSchema = z.object({
@@ -408,6 +418,11 @@ export const updateProfessionalSchema = z.object({
   councilUf: z.string().trim().length(2, 'UF deve ter 2 letras.').optional(),
   councilIrregularAcknowledged: z.boolean().optional(),
   councilIrregularNotes: z.string().trim().max(400).optional().nullable(),
+  councilVerifiedByManager: z.boolean().optional(),
+  councilVerifiedAtDate: z
+    .union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data da checagem inválida.'), z.literal('')])
+    .optional()
+    .nullable(),
   commissionRateBps: z.number().int().min(0).max(10000).optional(),
   active: z.boolean().optional(),
 });

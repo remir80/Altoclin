@@ -17,6 +17,12 @@ import {
   validateCouncilRegistration,
 } from '../../../../packages/shared/src/index.ts';
 
+function formatBrDate(isoDate: string): string {
+  const [y, m, d] = isoDate.split('-');
+  if (!y || !m || !d) return isoDate;
+  return `${d}/${m}/${y}`;
+}
+
 function resolveCouncilVerification(params: {
   specialty?: string | null;
   councilType?: string | null;
@@ -24,9 +30,20 @@ function resolveCouncilVerification(params: {
   councilUf?: string | null;
   councilIrregularAcknowledged?: boolean;
   councilIrregularNotes?: string | null;
+  councilVerifiedByManager?: boolean;
+  councilVerifiedAtDate?: string | null;
   contextLabel: string;
 }):
-  | { ok: true; status: CouncilVerificationStatus; evidence: string; specialty: string; councilType: string; councilNumber: string; councilUf: string }
+  | {
+      ok: true;
+      status: CouncilVerificationStatus;
+      evidence: string;
+      specialty: string;
+      councilType: string;
+      councilNumber: string;
+      councilUf: string;
+      verifiedAt?: string;
+    }
   | { ok: false; error: string; code: string; details: Record<string, string[]> } {
   const specialty = (params.specialty || '').trim();
   const councilType = (params.councilType || '').trim() || inferCouncilTypeFromSpecialty(specialty);
@@ -34,7 +51,7 @@ function resolveCouncilVerification(params: {
   const councilUf = (params.councilUf || '').trim().toUpperCase();
 
   const details: Record<string, string[]> = {};
-  if (specialty.length < 2) details.specialty = ['Informe a especialidade profissional.'];
+  if (specialty.length < 2) details.specialty = ['Informe a área profissional.'];
   if (!councilNumber || councilNumber.toLowerCase() === 'pendente' || councilNumber.length < 3) {
     details.councilNumber = ['Informe o número de registro no conselho.'];
   }
@@ -43,18 +60,40 @@ function resolveCouncilVerification(params: {
   if (Object.keys(details).length > 0) {
     return {
       ok: false,
-      error: 'Para atuar como Profissional de Saúde, preencha obrigatoriamente especialidade, número de registro e UF.',
+      error: 'Para atuar como Profissional de Saúde, preencha obrigatoriamente área, número de registro e UF.',
       code: 'COUNCIL_FIELDS_REQUIRED',
       details,
     };
   }
 
   const check = validateCouncilRegistration(councilType, councilNumber, councilUf);
+  if (params.councilVerifiedByManager) {
+    const rawDate = (params.councilVerifiedAtDate || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
+      return {
+        ok: false,
+        error: 'Informe a data da checagem no portal do Conselho.',
+        code: 'COUNCIL_CHECK_DATE_REQUIRED',
+        details: { councilVerifiedAtDate: ['Informe a data da checagem.'] },
+      };
+    }
+    return {
+      ok: true,
+      status: CouncilVerificationStatus.VERIFIED,
+      evidence: `Registro Regular verificado pelo gestor no portal do Conselho em ${formatBrDate(rawDate)}.`,
+      specialty,
+      councilType,
+      councilNumber,
+      councilUf,
+      verifiedAt: `${rawDate}T12:00:00.000Z`,
+    };
+  }
+
   if (params.councilIrregularAcknowledged) {
     const note = (params.councilIrregularNotes || '').trim();
     const baseMsg = check.valid
-      ? 'O sistema não conseguiu validar o registro. Gestor marcou ciência para registrar mesmo assim e verificar com o profissional.'
-      : `O sistema não conseguiu validar o registro (${check.error}). Gestor marcou ciência para registrar mesmo assim e verificar com o profissional.`;
+      ? 'Registro Irregular, ou não aparece no portal do conselho. Ciente, registrar mesmo assim e verificar com o profissional.'
+      : `Registro Irregular, ou não aparece no portal do conselho (${check.error}). Ciente, registrar mesmo assim e verificar com o profissional.`;
     return {
       ok: true,
       status: CouncilVerificationStatus.IRREGULAR_ACKNOWLEDGED,
@@ -69,7 +108,7 @@ function resolveCouncilVerification(params: {
   if (!check.valid) {
     return {
       ok: false,
-      error: `O sistema não conseguiu validar o registro (${check.error}). Marque "Ciente, registrar mesmo assim e verificar com o profissional" para continuar.`,
+      error: `O sistema não conseguiu validar o registro (${check.error}). Marque uma das opções de verificação do conselho para continuar.`,
       code: 'COUNCIL_INVALID_FORMAT',
       details: { councilNumber: [check.error || 'O sistema não conseguiu validar o registro.'] },
     };
@@ -338,7 +377,9 @@ export function createProfessionalsAndUsersRouter(db: AppDatabase): Router {
         d.councilNumber !== undefined ||
         d.councilUf !== undefined ||
         d.councilIrregularAcknowledged !== undefined ||
-        d.councilIrregularNotes !== undefined;
+        d.councilIrregularNotes !== undefined ||
+        d.councilVerifiedByManager !== undefined ||
+        d.councilVerifiedAtDate !== undefined;
 
       let nextVerificationStatus = current.verification_status;
       let nextEvidence = current.verification_evidence;
@@ -354,6 +395,8 @@ export function createProfessionalsAndUsersRouter(db: AppDatabase): Router {
           councilUf: nextCouncilUf,
           councilIrregularAcknowledged: d.councilIrregularAcknowledged,
           councilIrregularNotes: d.councilIrregularNotes,
+          councilVerifiedByManager: d.councilVerifiedByManager,
+          councilVerifiedAtDate: d.councilVerifiedAtDate,
           contextLabel: 'Registro validado pelo gestor ao editar profissional.',
         });
         if (!resolved.ok) {
@@ -365,7 +408,7 @@ export function createProfessionalsAndUsersRouter(db: AppDatabase): Router {
         }
         nextVerificationStatus = resolved.status;
         nextEvidence = resolved.evidence;
-        verifiedAtUpdate = nowIso;
+        verifiedAtUpdate = resolved.verifiedAt || nowIso;
         verifiedByUpdate = auth.userId;
       }
 
@@ -585,6 +628,8 @@ export function createProfessionalsAndUsersRouter(db: AppDatabase): Router {
           councilUf: d.councilUf,
           councilIrregularAcknowledged: d.councilIrregularAcknowledged,
           councilIrregularNotes: d.councilIrregularNotes,
+          councilVerifiedByManager: d.councilVerifiedByManager,
+          councilVerifiedAtDate: d.councilVerifiedAtDate,
           contextLabel: 'Verificado pelo gestor no cadastro administrativo.',
         });
         if (!resolvedProf.ok) {
@@ -641,7 +686,7 @@ export function createProfessionalsAndUsersRouter(db: AppDatabase): Router {
               resolvedProf.councilUf,
               resolvedProf.status,
               auth.userId,
-              nowIso,
+              resolvedProf.verifiedAt || nowIso,
               resolvedProf.evidence,
               JSON.stringify(defaultSchedule),
             ]
@@ -767,7 +812,9 @@ export function createProfessionalsAndUsersRouter(db: AppDatabase): Router {
         parsed.data.councilType !== undefined ||
         parsed.data.councilNumber !== undefined ||
         parsed.data.councilUf !== undefined ||
-        parsed.data.councilIrregularAcknowledged !== undefined;
+        parsed.data.councilIrregularAcknowledged !== undefined ||
+        parsed.data.councilVerifiedByManager !== undefined ||
+        parsed.data.councilVerifiedAtDate !== undefined;
 
       let resolvedRoleProf: ReturnType<typeof resolveCouncilVerification> | null = null;
       if (nextRoles.includes(UserRole.PROFESSIONAL) && (!hasValidExistingProf || submittedCouncil)) {
@@ -778,6 +825,8 @@ export function createProfessionalsAndUsersRouter(db: AppDatabase): Router {
           councilUf: parsed.data.councilUf ?? existingProfOutside?.council_uf,
           councilIrregularAcknowledged: parsed.data.councilIrregularAcknowledged,
           councilIrregularNotes: parsed.data.councilIrregularNotes,
+          councilVerifiedByManager: parsed.data.councilVerifiedByManager,
+          councilVerifiedAtDate: parsed.data.councilVerifiedAtDate,
           contextLabel: 'Verificado pelo gestor ao atribuir função profissional.',
         });
         if (!resolvedRoleProf.ok) {
@@ -820,7 +869,7 @@ export function createProfessionalsAndUsersRouter(db: AppDatabase): Router {
                   resolvedRoleProf.councilUf,
                   resolvedRoleProf.status,
                   auth.userId,
-                  nowIso,
+                  resolvedRoleProf.verifiedAt || nowIso,
                   resolvedRoleProf.evidence,
                   existingProf.id,
                 ]
@@ -856,7 +905,7 @@ export function createProfessionalsAndUsersRouter(db: AppDatabase): Router {
                 resolvedRoleProf.councilUf,
                 resolvedRoleProf.status,
                 auth.userId,
-                nowIso,
+                resolvedRoleProf.verifiedAt || nowIso,
                 resolvedRoleProf.evidence,
                 JSON.stringify(defaultSchedule),
               ]

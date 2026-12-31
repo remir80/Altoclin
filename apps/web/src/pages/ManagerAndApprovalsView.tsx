@@ -170,6 +170,8 @@ export function ManagerAndApprovalsView({
     councilType: CouncilType.CRP as string,
     councilNumber: '',
     councilUf: '',
+    councilVerifiedByManager: false,
+    councilVerifiedAtDate: '',
     councilIrregularAcknowledged: false,
     councilIrregularNotes: '',
     active: true,
@@ -200,6 +202,8 @@ export function ManagerAndApprovalsView({
     councilType: 'CRP',
     councilNumber: '',
     councilUf: '',
+    councilVerifiedByManager: false,
+    councilVerifiedAtDate: '',
     councilIrregularAcknowledged: false,
     councilIrregularNotes: '',
   });
@@ -213,6 +217,8 @@ export function ManagerAndApprovalsView({
     councilType: 'CRP',
     councilNumber: '',
     councilUf: '',
+    councilVerifiedByManager: false,
+    councilVerifiedAtDate: '',
     councilIrregularAcknowledged: false,
     councilIrregularNotes: '',
   });
@@ -230,6 +236,8 @@ export function ManagerAndApprovalsView({
     councilType: CouncilType.CRP as string,
     councilNumber: '',
     councilUf: '',
+    councilVerifiedByManager: false,
+    councilVerifiedAtDate: '',
     councilIrregularAcknowledged: false,
     councilIrregularNotes: '',
   });
@@ -569,6 +577,8 @@ export function ManagerAndApprovalsView({
         councilType: 'CRP',
         councilNumber: '',
         councilUf: '',
+        councilVerifiedByManager: false,
+        councilVerifiedAtDate: '',
         councilIrregularAcknowledged: false,
         councilIrregularNotes: '',
       });
@@ -590,6 +600,8 @@ export function ManagerAndApprovalsView({
       councilType: p.councilType,
       councilNumber: p.councilNumber,
       councilUf: p.councilUf || '',
+      councilVerifiedByManager: false,
+      councilVerifiedAtDate: '',
       councilIrregularAcknowledged: p.verificationStatus === 'IRREGULAR_ACKNOWLEDGED',
       councilIrregularNotes: '',
       active: p.active !== false,
@@ -606,9 +618,13 @@ export function ManagerAndApprovalsView({
       editProfForm.councilNumber,
       editProfForm.councilUf
     );
-    if (!check.valid && !editProfForm.councilIrregularAcknowledged) {
+    if (editProfForm.councilVerifiedByManager && !/^\d{4}-\d{2}-\d{2}$/.test(editProfForm.councilVerifiedAtDate)) {
+      setEditProfError('Informe a data da checagem no portal do Conselho.');
+      return;
+    }
+    if (!check.valid && !editProfForm.councilIrregularAcknowledged && !editProfForm.councilVerifiedByManager) {
       setEditProfError(
-        `O sistema não conseguiu validar o registro (${check.error}). Marque "Ciente, registrar mesmo assim e verificar com o profissional" para continuar.`
+        `O sistema não conseguiu validar o registro (${check.error}). Marque uma das opções de verificação do conselho para continuar.`
       );
       return;
     }
@@ -623,6 +639,10 @@ export function ManagerAndApprovalsView({
         councilType: inferredCouncil,
         councilNumber: editProfForm.councilNumber.trim(),
         councilUf: editProfForm.councilUf.trim().toUpperCase(),
+        councilVerifiedByManager: editProfForm.councilVerifiedByManager,
+        councilVerifiedAtDate: editProfForm.councilVerifiedByManager
+          ? editProfForm.councilVerifiedAtDate
+          : null,
         councilIrregularAcknowledged: editProfForm.councilIrregularAcknowledged,
         councilIrregularNotes: editProfForm.councilIrregularNotes.trim() || null,
         active: editProfForm.active,
@@ -719,10 +739,15 @@ export function ManagerAndApprovalsView({
       profForm.councilNumber,
       profForm.councilUf
     );
-    if (!councilCheck.valid && !profForm.councilIrregularAcknowledged) {
+    if (profForm.councilVerifiedByManager && !/^\d{4}-\d{2}-\d{2}$/.test(profForm.councilVerifiedAtDate)) {
+      setProfFieldErrors({ councilVerifiedAtDate: ['Informe a data da checagem.'] });
+      setProfError('Informe a data da checagem no portal do Conselho.');
+      return;
+    }
+    if (!councilCheck.valid && !profForm.councilIrregularAcknowledged && !profForm.councilVerifiedByManager) {
       setProfFieldErrors({ councilNumber: [councilCheck.error || 'O sistema não conseguiu validar o registro.'] });
       setProfError(
-        `O sistema não conseguiu validar o registro (${councilCheck.error}). Marque "Ciente, registrar mesmo assim e verificar com o profissional" para continuar.`
+        `O sistema não conseguiu validar o registro (${councilCheck.error}). Marque uma das opções de verificação do conselho para continuar.`
       );
       return;
     }
@@ -740,6 +765,10 @@ export function ManagerAndApprovalsView({
         councilType: inferredCouncil,
         councilNumber: profForm.councilNumber.trim(),
         councilUf: profForm.councilUf.trim().toUpperCase(),
+        councilVerifiedByManager: profForm.councilVerifiedByManager,
+        councilVerifiedAtDate: profForm.councilVerifiedByManager
+          ? profForm.councilVerifiedAtDate
+          : undefined,
         councilIrregularAcknowledged: profForm.councilIrregularAcknowledged,
         councilIrregularNotes: profForm.councilIrregularNotes.trim() || undefined,
       });
@@ -758,6 +787,8 @@ export function ManagerAndApprovalsView({
         councilType: CouncilType.CRP,
         councilNumber: '',
         councilUf: '',
+        councilVerifiedByManager: false,
+        councilVerifiedAtDate: '',
         councilIrregularAcknowledged: false,
         councilIrregularNotes: '',
       });
@@ -802,6 +833,8 @@ export function ManagerAndApprovalsView({
           ? u.professional.councilNumber
           : '',
       councilUf: u.professional?.councilUf || '',
+      councilVerifiedByManager: false,
+      councilVerifiedAtDate: '',
       councilIrregularAcknowledged: u.professional?.verificationStatus === 'IRREGULAR_ACKNOWLEDGED',
       councilIrregularNotes: '',
     });
@@ -832,9 +865,16 @@ export function ManagerAndApprovalsView({
         editRolesForm.councilNumber,
         editRolesForm.councilUf
       );
-      if (!check.valid && !editRolesForm.councilIrregularAcknowledged) {
+      if (
+        editRolesForm.councilVerifiedByManager &&
+        !/^\d{4}-\d{2}-\d{2}$/.test(editRolesForm.councilVerifiedAtDate)
+      ) {
+        setEditRolesError('Informe a data da checagem no portal do Conselho.');
+        return;
+      }
+      if (!check.valid && !editRolesForm.councilIrregularAcknowledged && !editRolesForm.councilVerifiedByManager) {
         setEditRolesError(
-          `O sistema não conseguiu validar o registro (${check.error}). Marque "Ciente, registrar mesmo assim e verificar com o profissional" para continuar.`
+          `O sistema não conseguiu validar o registro (${check.error}). Marque uma das opções de verificação do conselho para continuar.`
         );
         return;
       }
@@ -851,6 +891,10 @@ export function ManagerAndApprovalsView({
               councilType: inferredRoleCouncil,
               councilNumber: editRolesForm.councilNumber.trim(),
               councilUf: editRolesForm.councilUf.trim().toUpperCase(),
+              councilVerifiedByManager: editRolesForm.councilVerifiedByManager,
+              councilVerifiedAtDate: editRolesForm.councilVerifiedByManager
+                ? editRolesForm.councilVerifiedAtDate
+                : undefined,
               councilIrregularAcknowledged: editRolesForm.councilIrregularAcknowledged,
               councilIrregularNotes: editRolesForm.councilIrregularNotes.trim() || undefined,
             }
@@ -1214,6 +1258,8 @@ export function ManagerAndApprovalsView({
             councilType={newUserForm.councilType}
             councilNumber={newUserForm.councilNumber}
             councilUf={newUserForm.councilUf}
+            verifiedByManager={newUserForm.councilVerifiedByManager}
+            verifiedAtDate={newUserForm.councilVerifiedAtDate}
             acknowledged={newUserForm.councilIrregularAcknowledged}
             notes={newUserForm.councilIrregularNotes}
             onChange={(patch) =>
@@ -1224,6 +1270,12 @@ export function ManagerAndApprovalsView({
                 ...(patch.councilType !== undefined ? { councilType: patch.councilType } : {}),
                 ...(patch.councilNumber !== undefined ? { councilNumber: patch.councilNumber } : {}),
                 ...(patch.councilUf !== undefined ? { councilUf: patch.councilUf } : {}),
+                ...(patch.verifiedByManager !== undefined
+                  ? { councilVerifiedByManager: patch.verifiedByManager }
+                  : {}),
+                ...(patch.verifiedAtDate !== undefined
+                  ? { councilVerifiedAtDate: patch.verifiedAtDate }
+                  : {}),
                 ...(patch.acknowledged !== undefined
                   ? { councilIrregularAcknowledged: patch.acknowledged }
                   : {}),
@@ -1321,6 +1373,8 @@ export function ManagerAndApprovalsView({
             councilType={editRolesForm.councilType}
             councilNumber={editRolesForm.councilNumber}
             councilUf={editRolesForm.councilUf}
+            verifiedByManager={editRolesForm.councilVerifiedByManager}
+            verifiedAtDate={editRolesForm.councilVerifiedAtDate}
             acknowledged={editRolesForm.councilIrregularAcknowledged}
             notes={editRolesForm.councilIrregularNotes}
             onChange={(patch) =>
@@ -1331,6 +1385,12 @@ export function ManagerAndApprovalsView({
                 ...(patch.councilType !== undefined ? { councilType: patch.councilType } : {}),
                 ...(patch.councilNumber !== undefined ? { councilNumber: patch.councilNumber } : {}),
                 ...(patch.councilUf !== undefined ? { councilUf: patch.councilUf } : {}),
+                ...(patch.verifiedByManager !== undefined
+                  ? { councilVerifiedByManager: patch.verifiedByManager }
+                  : {}),
+                ...(patch.verifiedAtDate !== undefined
+                  ? { councilVerifiedAtDate: patch.verifiedAtDate }
+                  : {}),
                 ...(patch.acknowledged !== undefined
                   ? { councilIrregularAcknowledged: patch.acknowledged }
                   : {}),
@@ -2333,6 +2393,8 @@ export function ManagerAndApprovalsView({
           councilType={editProfForm.councilType}
           councilNumber={editProfForm.councilNumber}
           councilUf={editProfForm.councilUf}
+          verifiedByManager={editProfForm.councilVerifiedByManager}
+          verifiedAtDate={editProfForm.councilVerifiedAtDate}
           acknowledged={editProfForm.councilIrregularAcknowledged}
           notes={editProfForm.councilIrregularNotes}
           onChange={(patch) =>
@@ -2343,6 +2405,12 @@ export function ManagerAndApprovalsView({
               ...(patch.councilType !== undefined ? { councilType: patch.councilType } : {}),
               ...(patch.councilNumber !== undefined ? { councilNumber: patch.councilNumber } : {}),
               ...(patch.councilUf !== undefined ? { councilUf: patch.councilUf } : {}),
+              ...(patch.verifiedByManager !== undefined
+                ? { councilVerifiedByManager: patch.verifiedByManager }
+                : {}),
+              ...(patch.verifiedAtDate !== undefined
+                ? { councilVerifiedAtDate: patch.verifiedAtDate }
+                : {}),
               ...(patch.acknowledged !== undefined
                 ? { councilIrregularAcknowledged: patch.acknowledged }
                 : {}),
@@ -2722,6 +2790,8 @@ export function ManagerAndApprovalsView({
             councilType={profForm.councilType}
             councilNumber={profForm.councilNumber}
             councilUf={profForm.councilUf}
+            verifiedByManager={profForm.councilVerifiedByManager}
+            verifiedAtDate={profForm.councilVerifiedAtDate}
             acknowledged={profForm.councilIrregularAcknowledged}
             notes={profForm.councilIrregularNotes}
             fieldErrors={profFieldErrors}
@@ -2736,6 +2806,12 @@ export function ManagerAndApprovalsView({
                 ...(patch.councilType !== undefined ? { councilType: patch.councilType } : {}),
                 ...(patch.councilNumber !== undefined ? { councilNumber: patch.councilNumber } : {}),
                 ...(patch.councilUf !== undefined ? { councilUf: patch.councilUf } : {}),
+                ...(patch.verifiedByManager !== undefined
+                  ? { councilVerifiedByManager: patch.verifiedByManager }
+                  : {}),
+                ...(patch.verifiedAtDate !== undefined
+                  ? { councilVerifiedAtDate: patch.verifiedAtDate }
+                  : {}),
                 ...(patch.acknowledged !== undefined
                   ? { councilIrregularAcknowledged: patch.acknowledged }
                   : {}),
