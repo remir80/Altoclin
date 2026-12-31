@@ -260,8 +260,8 @@ export function createAuthRouter(db: AppDatabase, cfg: AuthRouterConfig = {}): R
         await tx.execute(
           `INSERT INTO self_registrations (
              id, tenant_id, user_id, user_type, full_name, email, phone, cpf_masked, birth_date,
-             insurance_info, specialty, council_type, council_number, council_uf, status, created_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING_APPROVAL', ?)`,
+             insurance_info, specialty, specializations, council_type, council_number, council_uf, status, created_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING_APPROVAL', ?)`,
           [
             regId,
             clinic.id,
@@ -274,6 +274,7 @@ export function createAuthRouter(db: AppDatabase, cfg: AuthRouterConfig = {}): R
             data.birthDate || null,
             data.userType === 'PATIENT' ? data.insuranceInfo?.trim() || null : null,
             data.specialty?.trim() || null,
+            data.userType === 'PROFESSIONAL' ? data.specializations?.trim() || null : null,
             resolvedCouncilType,
             data.councilNumber?.trim() || null,
             data.councilUf?.toUpperCase() || null,

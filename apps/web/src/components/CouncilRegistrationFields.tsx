@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Loader2, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ExternalLink, Loader2, Plus, ShieldCheck, X } from 'lucide-react';
 import {
   BRAZILIAN_UFS,
   COUNCIL_META,
@@ -24,6 +24,7 @@ export interface CouncilCheckResult {
   councilType: CouncilType;
   message: string;
   detail?: string;
+  portalUrl?: string;
   pendingMessage?: string | null;
 }
 
@@ -34,6 +35,7 @@ interface CouncilRegistrationFieldsProps {
   clinicName?: string;
   specialties: SpecialtyOption[];
   specialty: string;
+  specializations?: string;
   councilType: string;
   councilNumber: string;
   councilUf: string;
@@ -46,6 +48,7 @@ interface CouncilRegistrationFieldsProps {
   onAddSpecialty?: () => void;
   onChange: (patch: {
     specialty?: string;
+    specializations?: string;
     councilType?: string;
     councilNumber?: string;
     councilUf?: string;
@@ -56,6 +59,14 @@ interface CouncilRegistrationFieldsProps {
   onClearFieldError?: (field: string) => void;
 }
 
+function parseSpecializationsList(raw?: string): string[] {
+  if (!raw) return [];
+  return raw
+    .split(/\s*[;\n]\s*/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
 export function CouncilRegistrationFields({
   mode,
   title = 'Validação de Registro Profissional',
@@ -63,6 +74,7 @@ export function CouncilRegistrationFields({
   clinicName,
   specialties,
   specialty,
+  specializations = '',
   councilType,
   councilNumber,
   councilUf,
@@ -79,7 +91,18 @@ export function CouncilRegistrationFields({
 }: CouncilRegistrationFieldsProps) {
   const [checking, setChecking] = useState(false);
   const [result, setResult] = useState<CouncilCheckResult | null>(null);
+  const [specItems, setSpecItems] = useState<string[]>(() => parseSpecializationsList(specializations));
+  const [specInput, setSpecInput] = useState('');
+  const lastEmittedRef = useRef<string>(specializations);
   const requestSeq = useRef(0);
+
+  useEffect(() => {
+    if (specializations !== lastEmittedRef.current) {
+      lastEmittedRef.current = specializations;
+      setSpecItems(parseSpecializationsList(specializations));
+      setSpecInput('');
+    }
+  }, [specializations]);
 
   const effectiveSpecialties: SpecialtyOption[] =
     specialties.length > 0
@@ -99,7 +122,37 @@ export function CouncilRegistrationFields({
   const trimmedNum = councilNumber.trim();
   const normalizedUf = councilUf.trim().toUpperCase();
   const currentKey = `${specialty.trim().toLowerCase()}|${resolvedCouncil}|${trimmedNum}|${normalizedUf}|${tenantId || ''}`;
-  const canValidate = specialty.trim().length >= 2 && trimmedNum.length >= 3 && normalizedUf.length === 2;
+
+  // Só dispara a busca de validação quando Área, Número E Estado (UF) estiverem preenchidos
+  const hasArea = specialty.trim().length >= 2;
+  const hasNumber = trimmedNum.length >= 3;
+  const hasUf = (BRAZILIAN_UFS as readonly string[]).includes(normalizedUf);
+  const canValidate = hasArea && hasNumber && hasUf;
+
+  const specList = specItems;
+
+  const emitSpecializations = (committed: string[], draft: string) => {
+    const combined = Array.from(
+      new Set([...committed, draft.trim()].map((i) => i.trim()).filter(Boolean))
+    ).join('; ');
+    lastEmittedRef.current = combined;
+    onChange({ specializations: combined });
+  };
+
+  const handleAddSpecialization = () => {
+    const trimmed = specInput.trim();
+    if (!trimmed) return;
+    const next = Array.from(new Set([...specItems, trimmed]));
+    setSpecItems(next);
+    setSpecInput('');
+    emitSpecializations(next, '');
+  };
+
+  const handleRemoveSpecialization = (idx: number) => {
+    const next = specItems.filter((_, i) => i !== idx);
+    setSpecItems(next);
+    emitSpecializations(next, specInput);
+  };
 
   const runValidation = async () => {
     if (!canValidate) {
@@ -120,6 +173,7 @@ export function CouncilRegistrationFields({
         councilType: CouncilType;
         message: string;
         detail?: string;
+        portalUrl?: string;
         pendingMessage?: string | null;
       }>(endpoint, {
         tenantId: tenantId || undefined,
@@ -136,6 +190,7 @@ export function CouncilRegistrationFields({
         councilType: data.councilType || resolvedCouncil,
         message: data.message || 'O sistema não conseguiu validar o registro',
         detail: data.detail,
+        portalUrl: data.portalUrl,
         pendingMessage: data.pendingMessage ?? null,
       };
       setResult(next);
@@ -165,6 +220,8 @@ export function CouncilRegistrationFields({
 
   useEffect(() => {
     if (!canValidate) {
+      requestSeq.current += 1;
+      setChecking(false);
       setResult(null);
       onValidationChange?.(null);
       return;
@@ -176,7 +233,7 @@ export function CouncilRegistrationFields({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentKey]);
 
-  const activeResult = result && result.checkedKey === currentKey ? result : null;
+  const activeResult = canValidate && result && result.checkedKey === currentKey ? result : null;
   const selfPendingText =
     activeResult?.pendingMessage ||
     `Seu registro não pode ser validado pelo sistema e aparecerá como pendente para a gestão da ${clinicName || 'clínica'}. Verifique se está regular e fale com a gestão.`;
@@ -191,7 +248,7 @@ export function CouncilRegistrationFields({
       <div className="space-y-1.5">
         <div className="flex items-center justify-between gap-2">
           <label className="block text-xs font-medium text-[#26332E]">
-            Especialidade<span className="text-[#C45151] ml-0.5">*</span>
+            Área<span className="text-[#C45151] ml-0.5">*</span>
           </label>
           {allowAddSpecialty && onAddSpecialty && (
             <button
@@ -199,7 +256,7 @@ export function CouncilRegistrationFields({
               onClick={onAddSpecialty}
               className="text-[11px] font-semibold text-[#134E52] hover:text-[#388D72] transition-colors cursor-pointer"
             >
-              + Nova especialização
+              + Nova área
             </button>
           )}
         </div>
@@ -213,6 +270,7 @@ export function CouncilRegistrationFields({
               return;
             }
             const inferred = inferCouncilTypeFromSpecialty(selectedName, effectiveSpecialties);
+            setResult(null);
             onChange({
               specialty: selectedName,
               councilType: inferred,
@@ -222,7 +280,7 @@ export function CouncilRegistrationFields({
           }}
           className={selectCls}
         >
-          <option value="">Selecione a especialidade...</option>
+          <option value="">Selecione a área...</option>
           {effectiveSpecialties
             .filter((s) => (s.active === undefined ? true : Boolean(s.active)) || s.name === specialty)
             .map((s) => (
@@ -235,7 +293,7 @@ export function CouncilRegistrationFields({
               <option value={specialty}>{specialty}</option>
             )}
           {allowAddSpecialty && onAddSpecialty && (
-            <option value="__new__">+ Cadastrar nova especialização...</option>
+            <option value="__new__">+ Cadastrar nova área...</option>
           )}
         </select>
         {fieldErrors.specialty?.[0] && (
@@ -244,103 +302,180 @@ export function CouncilRegistrationFields({
       </div>
 
       {specialty.trim().length > 0 && (
-        <div className="grid grid-cols-3 gap-3">
-          <div className="col-span-2">
-            <FormField
-              label={meta.fieldLabel}
-              required
-              error={fieldErrors.councilNumber?.[0]}
-            >
-              <input
-                type="text"
+        <>
+          <div className="grid grid-cols-3 gap-3">
+            <div className="col-span-2">
+              <FormField
+                label={meta.fieldLabel}
                 required
-                value={councilNumber}
+                error={fieldErrors.councilNumber?.[0]}
+              >
+                <input
+                  type="text"
+                  required
+                  value={councilNumber}
+                  onChange={(e) => {
+                    setResult(null);
+                    onChange({ councilNumber: e.target.value, acknowledged: false });
+                    onClearFieldError?.('councilNumber');
+                  }}
+                  onBlur={() => {
+                    if (canValidate) void runValidation();
+                  }}
+                  className={`${inputCls} font-mono`}
+                  placeholder={meta.placeholder}
+                />
+              </FormField>
+            </div>
+            <FormField label="UF" required error={fieldErrors.councilUf?.[0]}>
+              <select
+                required
+                value={hasUf ? normalizedUf : ''}
                 onChange={(e) => {
-                  onChange({ councilNumber: e.target.value, acknowledged: false });
-                  onClearFieldError?.('councilNumber');
+                  setResult(null);
+                  onChange({ councilUf: e.target.value, acknowledged: false });
+                  onClearFieldError?.('councilUf');
                 }}
-                onBlur={() => {
-                  if (canValidate) void runValidation();
-                }}
-                className={`${inputCls} font-mono`}
-                placeholder={meta.placeholder}
-              />
+                className={`${selectCls} font-mono`}
+              >
+                <option value="">UF...</option>
+                {BRAZILIAN_UFS.map((uf) => (
+                  <option key={uf} value={uf}>
+                    {uf}
+                  </option>
+                ))}
+              </select>
             </FormField>
           </div>
-          <FormField label="UF" required error={fieldErrors.councilUf?.[0]}>
-            <select
-              required
-              value={normalizedUf || 'SP'}
-              onChange={(e) => {
-                onChange({ councilUf: e.target.value, acknowledged: false });
-                onClearFieldError?.('councilUf');
-              }}
-              className={`${selectCls} font-mono`}
-            >
-              {BRAZILIAN_UFS.map((uf) => (
-                <option key={uf} value={uf}>
-                  {uf}
-                </option>
-              ))}
-            </select>
-          </FormField>
-        </div>
-      )}
 
-      {checking && (
-        <div className="flex items-center gap-2 text-xs text-[#5B6962]">
-          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-          <span>Validando registro no conselho {meta.shortLabel}/{normalizedUf || 'SP'}...</span>
-        </div>
-      )}
+          {!canValidate && (hasNumber || hasUf) && (
+            <p className="text-[11px] text-[#68756F]">
+              Preencha o número do {meta.shortLabel} e selecione o estado (UF) para validar o registro.
+            </p>
+          )}
 
-      {!checking && activeResult && activeResult.validated && (
-        <div className="p-3 rounded-xl bg-[#F3F9F6] border border-[#CBE4D8] text-xs text-[#1B664E] flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 shrink-0 text-[#388D72]" />
-          <span>{activeResult.message}</span>
-        </div>
-      )}
+          {checking && (
+            <div className="flex items-center gap-2 text-xs text-[#5B6962]">
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              <span>Validando registro no conselho {meta.shortLabel}/{normalizedUf}...</span>
+            </div>
+          )}
 
-      {!checking && activeResult && !activeResult.validated && mode === 'manager' && (
-        <div className="p-3 rounded-xl bg-[#FFFDF8] border border-[#EFE2C6] space-y-2.5">
-          <div className="flex items-start gap-2 text-xs text-[#7D5718]">
-            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#C58A32]" />
-            <div>
-              <p className="font-semibold">O sistema não conseguiu validar o registro</p>
-              {activeResult.detail && (
-                <p className="text-[11px] text-[#8E6A2A] mt-0.5">{activeResult.detail}</p>
+          {!checking && activeResult && activeResult.validated && (
+            <div className="p-3 rounded-xl bg-[#F3F9F6] border border-[#CBE4D8] text-xs text-[#1B664E] flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-[#388D72]" />
+              <span>{activeResult.message}</span>
+            </div>
+          )}
+
+          {!checking && activeResult && !activeResult.validated && mode === 'manager' && (
+            <div className="p-3 rounded-xl bg-[#FFFDF8] border border-[#EFE2C6] space-y-2.5">
+              <div className="flex items-start gap-2 text-xs text-[#7D5718]">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#C58A32]" />
+                <div className="space-y-1">
+                  <p className="font-semibold">O sistema não conseguiu validar o registro</p>
+                  {activeResult.detail && (
+                    <p className="text-[11px] text-[#8E6A2A]">{activeResult.detail}</p>
+                  )}
+                  {activeResult.portalUrl && /^https:\/\//i.test(activeResult.portalUrl) && (
+                    <a
+                      href={activeResult.portalUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#134E52] hover:underline"
+                    >
+                      <span>Consultar no portal oficial do {meta.shortLabel}/{normalizedUf}</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  )}
+                </div>
+              </div>
+              <label className="flex items-start gap-2.5 text-xs text-[#7D5718] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={acknowledged}
+                  onChange={(e) => onChange({ acknowledged: e.target.checked })}
+                  className="mt-0.5 rounded border-[#D8C29B]"
+                />
+                <span>
+                  <strong>Ciente, registrar mesmo assim e verificar com o profissional</strong>
+                </span>
+              </label>
+              {acknowledged && (
+                <input
+                  type="text"
+                  value={notes}
+                  onChange={(e) => onChange({ notes: e.target.value })}
+                  placeholder="Observação opcional..."
+                  className={inputCls}
+                />
               )}
             </div>
-          </div>
-          <label className="flex items-start gap-2.5 text-xs text-[#7D5718] cursor-pointer">
-            <input
-              type="checkbox"
-              checked={acknowledged}
-              onChange={(e) => onChange({ acknowledged: e.target.checked })}
-              className="mt-0.5 rounded border-[#D8C29B]"
-            />
-            <span>
-              <strong>Ciente, registrar mesmo assim e verificar com o profissional</strong>
-            </span>
-          </label>
-          {acknowledged && (
-            <input
-              type="text"
-              value={notes}
-              onChange={(e) => onChange({ notes: e.target.value })}
-              placeholder="Observação opcional..."
-              className={inputCls}
-            />
           )}
-        </div>
+
+          {!checking && activeResult && !activeResult.validated && mode === 'self-register' && (
+            <div className="p-3 rounded-xl bg-[#FFFDF8] border border-[#EFE2C6] flex items-start gap-2 text-xs text-[#7D5718]">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#C58A32]" />
+              <span>{selfPendingText}</span>
+            </div>
+          )}
+        </>
       )}
 
-      {!checking && activeResult && !activeResult.validated && mode === 'self-register' && (
-        <div className="p-3 rounded-xl bg-[#FFFDF8] border border-[#EFE2C6] flex items-start gap-2 text-xs text-[#7D5718]">
-          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#C58A32]" />
-          <span>{selfPendingText}</span>
+      {/* Especializações (lista livre para o profissional / gestor preencher) */}
+      <div className="space-y-1.5 pt-1 border-t border-[#E3EAE6]">
+        <label className="block text-xs font-medium text-[#26332E]">
+          Especializações:
+        </label>
+        <div className="flex items-center gap-2">
+          <input
+            type="text"
+            value={specInput}
+            onChange={(e) => {
+              const val = e.target.value;
+              setSpecInput(val);
+              emitSpecializations(specItems, val);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                handleAddSpecialization();
+              }
+            }}
+            className={inputCls}
+            placeholder="Pós-graduação em..."
+          />
+          <button
+            type="button"
+            onClick={handleAddSpecialization}
+            disabled={!specInput.trim()}
+            className="shrink-0 inline-flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-semibold bg-white border border-[#DCE5E0] text-[#134E52] hover:bg-[#E8F3EE] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Adicionar</span>
+          </button>
         </div>
-      )}
+        {specList.length > 0 && (
+          <ul className="space-y-1 pt-1">
+            {specList.map((item, idx) => (
+              <li
+                key={`${item}-${idx}`}
+                className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-white border border-[#E3EAE6] text-xs text-[#26332E]"
+              >
+                <span className="truncate">{item}</span>
+                <button
+                  type="button"
+                  onClick={() => handleRemoveSpecialization(idx)}
+                  aria-label={`Remover ${item}`}
+                  className="text-[#8E9B95] hover:text-[#C45151] transition-colors cursor-pointer shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </div>
   );
 }

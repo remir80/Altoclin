@@ -1061,6 +1061,8 @@ const SCHEMA_COLUMN_MIGRATIONS: Array<{ table: string; column: string; type: str
   { table: 'platform_invoices', column: 'warning_count', type: 'INTEGER NOT NULL DEFAULT 0' },
   { table: 'platform_invoices', column: 'last_warning_at', type: 'TEXT' },
   { table: 'self_registrations', column: 'insurance_info', type: 'TEXT' },
+  { table: 'self_registrations', column: 'specializations', type: 'TEXT' },
+  { table: 'professionals', column: 'specializations', type: 'TEXT' },
 ];
 
 export const INCREMENTAL_MIGRATION_CATALOG = [

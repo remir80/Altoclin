@@ -77,6 +77,7 @@ export const selfRegisterSchema = z
     cpf: z.string().max(20).optional(),
     insuranceInfo: z.string().max(160).optional().nullable(),
     specialty: z.string().max(100).optional(),
+    specializations: z.string().max(600).optional().nullable(),
     councilType: z.enum([
       CouncilType.CRP,
       CouncilType.CRM,
@@ -367,6 +368,7 @@ export const createUserSchema = z.object({
     )
     .min(1),
   specialty: z.string().max(100).optional(),
+  specializations: z.string().max(600).optional().nullable(),
   councilType: z.string().max(20).optional(),
   councilNumber: z.string().max(40).optional(),
   councilUf: z.string().max(2).optional(),
@@ -387,6 +389,7 @@ export const updateUserRolesSchema = z.object({
     )
     .min(1, 'Selecione ao menos uma função para o usuário.'),
   specialty: z.string().max(100).optional(),
+  specializations: z.string().max(600).optional().nullable(),
   councilType: z.string().max(20).optional(),
   councilNumber: z.string().max(40).optional(),
   councilUf: z.string().max(2).optional(),
@@ -398,7 +401,8 @@ export const updateProfessionalSchema = z.object({
   fullName: z.string().trim().min(3, 'Nome completo deve ter ao menos 3 caracteres.').max(140).optional(),
   email: z.string().trim().email('E-mail inválido.').max(160).optional(),
   phone: z.string().trim().max(30).optional().nullable(),
-  specialty: z.string().trim().min(2, 'Especialidade obrigatória.').max(100).optional(),
+  specialty: z.string().trim().min(2, 'Área obrigatória.').max(100).optional(),
+  specializations: z.string().trim().max(600).optional().nullable(),
   councilType: z.string().trim().min(2, 'Conselho obrigatório.').max(20).optional(),
   councilNumber: z.string().trim().min(3, 'Número de registro obrigatório.').max(40).optional(),
   councilUf: z.string().trim().length(2, 'UF deve ter 2 letras.').optional(),

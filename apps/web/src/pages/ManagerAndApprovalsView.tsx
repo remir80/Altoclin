@@ -130,6 +130,7 @@ export function ManagerAndApprovalsView({
       professional?: {
         id: string;
         specialty: string;
+        specializations?: string | null;
         councilType: string;
         councilNumber: string;
         councilUf: string;
@@ -145,6 +146,7 @@ export function ManagerAndApprovalsView({
       userId?: string;
       fullName: string;
       specialty: string;
+      specializations?: string | null;
       councilType: string;
       councilNumber: string;
       councilUf: string;
@@ -164,9 +166,10 @@ export function ManagerAndApprovalsView({
     email: '',
     phone: '',
     specialty: '',
+    specializations: '',
     councilType: CouncilType.CRP as string,
     councilNumber: '',
-    councilUf: 'SP',
+    councilUf: '',
     councilIrregularAcknowledged: false,
     councilIrregularNotes: '',
     active: true,
@@ -193,9 +196,10 @@ export function ManagerAndApprovalsView({
     phone: '',
     roles: [UserRole.RECEPTION] as string[],
     specialty: '',
+    specializations: '',
     councilType: 'CRP',
     councilNumber: '',
-    councilUf: 'SP',
+    councilUf: '',
     councilIrregularAcknowledged: false,
     councilIrregularNotes: '',
   });
@@ -205,9 +209,10 @@ export function ManagerAndApprovalsView({
   const [editRolesForm, setEditRolesForm] = useState({
     roles: [] as string[],
     specialty: '',
+    specializations: '',
     councilType: 'CRP',
     councilNumber: '',
-    councilUf: 'SP',
+    councilUf: '',
     councilIrregularAcknowledged: false,
     councilIrregularNotes: '',
   });
@@ -221,9 +226,10 @@ export function ManagerAndApprovalsView({
     email: '',
     password: '',
     specialty: '',
+    specializations: '',
     councilType: CouncilType.CRP as string,
     councilNumber: '',
-    councilUf: 'SP',
+    councilUf: '',
     councilIrregularAcknowledged: false,
     councilIrregularNotes: '',
   });
@@ -559,9 +565,10 @@ export function ManagerAndApprovalsView({
         phone: '',
         roles: [UserRole.RECEPTION],
         specialty: '',
+        specializations: '',
         councilType: 'CRP',
         councilNumber: '',
-        councilUf: 'SP',
+        councilUf: '',
         councilIrregularAcknowledged: false,
         councilIrregularNotes: '',
       });
@@ -579,9 +586,10 @@ export function ManagerAndApprovalsView({
       email: p.email || '',
       phone: p.phone || '',
       specialty: p.specialty,
+      specializations: p.specializations || '',
       councilType: p.councilType,
       councilNumber: p.councilNumber,
-      councilUf: p.councilUf,
+      councilUf: p.councilUf || '',
       councilIrregularAcknowledged: p.verificationStatus === 'IRREGULAR_ACKNOWLEDGED',
       councilIrregularNotes: '',
       active: p.active !== false,
@@ -611,6 +619,7 @@ export function ManagerAndApprovalsView({
         email: editProfForm.email.trim() || undefined,
         phone: editProfForm.phone.trim() || null,
         specialty: editProfForm.specialty.trim(),
+        specializations: editProfForm.specializations.trim() || null,
         councilType: inferredCouncil,
         councilNumber: editProfForm.councilNumber.trim(),
         councilUf: editProfForm.councilUf.trim().toUpperCase(),
@@ -664,7 +673,8 @@ export function ManagerAndApprovalsView({
     phone: 'Telefone / WhatsApp',
     email: 'E-mail',
     password: 'Senha',
-    specialty: 'Especialidade',
+    specialty: 'Área',
+    specializations: 'Especializações',
     councilType: 'Conselho profissional',
     councilNumber: 'Número de registro',
     councilUf: 'UF',
@@ -726,6 +736,7 @@ export function ManagerAndApprovalsView({
         phone: profForm.phone.trim(),
         roles: [UserRole.PROFESSIONAL],
         specialty: profForm.specialty.trim(),
+        specializations: profForm.specializations.trim() || null,
         councilType: inferredCouncil,
         councilNumber: profForm.councilNumber.trim(),
         councilUf: profForm.councilUf.trim().toUpperCase(),
@@ -743,9 +754,10 @@ export function ManagerAndApprovalsView({
         email: '',
         password: '',
         specialty: '',
+        specializations: '',
         councilType: CouncilType.CRP,
         councilNumber: '',
-        councilUf: 'SP',
+        councilUf: '',
         councilIrregularAcknowledged: false,
         councilIrregularNotes: '',
       });
@@ -783,12 +795,13 @@ export function ManagerAndApprovalsView({
     setEditRolesForm({
       roles: u.roles.length ? [...u.roles] : [UserRole.RECEPTION],
       specialty: u.professional?.specialty || '',
+      specializations: u.professional?.specializations || '',
       councilType: u.professional?.councilType || 'CRP',
       councilNumber:
         u.professional?.councilNumber && u.professional.councilNumber.toLowerCase() !== 'pendente'
           ? u.professional.councilNumber
           : '',
-      councilUf: u.professional?.councilUf || 'SP',
+      councilUf: u.professional?.councilUf || '',
       councilIrregularAcknowledged: u.professional?.verificationStatus === 'IRREGULAR_ACKNOWLEDGED',
       councilIrregularNotes: '',
     });
@@ -810,7 +823,7 @@ export function ManagerAndApprovalsView({
         editRolesForm.councilUf.trim().length !== 2
       ) {
         setEditRolesError(
-          'Para adicionar ou manter a função de Profissional de Saúde, preencha obrigatoriamente especialidade, número de registro e UF.'
+          'Para adicionar ou manter a função de Profissional de Saúde, preencha obrigatoriamente área, número de registro e UF.'
         );
         return;
       }
@@ -834,6 +847,7 @@ export function ManagerAndApprovalsView({
         ...(wantsProf
           ? {
               specialty: editRolesForm.specialty.trim(),
+              specializations: editRolesForm.specializations.trim() || null,
               councilType: inferredRoleCouncil,
               councilNumber: editRolesForm.councilNumber.trim(),
               councilUf: editRolesForm.councilUf.trim().toUpperCase(),
@@ -1196,6 +1210,7 @@ export function ManagerAndApprovalsView({
             mode="manager"
             specialties={overview?.specialties || []}
             specialty={newUserForm.specialty}
+            specializations={newUserForm.specializations}
             councilType={newUserForm.councilType}
             councilNumber={newUserForm.councilNumber}
             councilUf={newUserForm.councilUf}
@@ -1205,6 +1220,7 @@ export function ManagerAndApprovalsView({
               setNewUserForm((prev) => ({
                 ...prev,
                 ...(patch.specialty !== undefined ? { specialty: patch.specialty } : {}),
+                ...(patch.specializations !== undefined ? { specializations: patch.specializations } : {}),
                 ...(patch.councilType !== undefined ? { councilType: patch.councilType } : {}),
                 ...(patch.councilNumber !== undefined ? { councilNumber: patch.councilNumber } : {}),
                 ...(patch.councilUf !== undefined ? { councilUf: patch.councilUf } : {}),
@@ -1301,6 +1317,7 @@ export function ManagerAndApprovalsView({
             mode="manager"
             specialties={overview?.specialties || []}
             specialty={editRolesForm.specialty}
+            specializations={editRolesForm.specializations}
             councilType={editRolesForm.councilType}
             councilNumber={editRolesForm.councilNumber}
             councilUf={editRolesForm.councilUf}
@@ -1310,6 +1327,7 @@ export function ManagerAndApprovalsView({
               setEditRolesForm((prev) => ({
                 ...prev,
                 ...(patch.specialty !== undefined ? { specialty: patch.specialty } : {}),
+                ...(patch.specializations !== undefined ? { specializations: patch.specializations } : {}),
                 ...(patch.councilType !== undefined ? { councilType: patch.councilType } : {}),
                 ...(patch.councilNumber !== undefined ? { councilNumber: patch.councilNumber } : {}),
                 ...(patch.councilUf !== undefined ? { councilUf: patch.councilUf } : {}),
@@ -2311,6 +2329,7 @@ export function ManagerAndApprovalsView({
           mode="manager"
           specialties={overview?.specialties || []}
           specialty={editProfForm.specialty}
+          specializations={editProfForm.specializations}
           councilType={editProfForm.councilType}
           councilNumber={editProfForm.councilNumber}
           councilUf={editProfForm.councilUf}
@@ -2320,6 +2339,7 @@ export function ManagerAndApprovalsView({
             setEditProfForm((prev) => ({
               ...prev,
               ...(patch.specialty !== undefined ? { specialty: patch.specialty } : {}),
+              ...(patch.specializations !== undefined ? { specializations: patch.specializations } : {}),
               ...(patch.councilType !== undefined ? { councilType: patch.councilType } : {}),
               ...(patch.councilNumber !== undefined ? { councilNumber: patch.councilNumber } : {}),
               ...(patch.councilUf !== undefined ? { councilUf: patch.councilUf } : {}),
@@ -2698,6 +2718,7 @@ export function ManagerAndApprovalsView({
             title="Validação de Registro Profissional"
             specialties={overview?.specialties || []}
             specialty={profForm.specialty}
+            specializations={profForm.specializations}
             councilType={profForm.councilType}
             councilNumber={profForm.councilNumber}
             councilUf={profForm.councilUf}
@@ -2711,6 +2732,7 @@ export function ManagerAndApprovalsView({
               setProfForm((prev) => ({
                 ...prev,
                 ...(patch.specialty !== undefined ? { specialty: patch.specialty } : {}),
+                ...(patch.specializations !== undefined ? { specializations: patch.specializations } : {}),
                 ...(patch.councilType !== undefined ? { councilType: patch.councilType } : {}),
                 ...(patch.councilNumber !== undefined ? { councilNumber: patch.councilNumber } : {}),
                 ...(patch.councilUf !== undefined ? { councilUf: patch.councilUf } : {}),

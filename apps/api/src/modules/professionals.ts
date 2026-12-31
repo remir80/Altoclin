@@ -101,6 +101,7 @@ export function createProfessionalsAndUsersRouter(db: AppDatabase): Router {
         userId: string;
         fullName: string;
         specialty: string;
+        specializations: string | null;
         councilType: string;
         councilNumber: string;
         councilUf: string;
@@ -115,7 +116,7 @@ export function createProfessionalsAndUsersRouter(db: AppDatabase): Router {
         email: string;
         phone: string | null;
       }>(
-        `SELECT p.id, p.user_id AS "userId", p.full_name AS "fullName", p.specialty,
+        `SELECT p.id, p.user_id AS "userId", p.full_name AS "fullName", p.specialty, p.specializations,
                 p.council_type AS "councilType", p.council_number AS "councilNumber", p.council_uf AS "councilUf",
                 p.verification_status AS "verificationStatus", p.verified_at AS "verifiedAt",
                 p.verification_evidence AS "verificationEvidence",
@@ -240,6 +241,7 @@ export function createProfessionalsAndUsersRouter(db: AppDatabase): Router {
         id: string;
         userId: string;
         specialty: string;
+        specializations: string | null;
         councilType: string;
         councilNumber: string;
         councilUf: string;
@@ -247,7 +249,7 @@ export function createProfessionalsAndUsersRouter(db: AppDatabase): Router {
         verificationEvidence: string | null;
         active: number;
       }>(
-        `SELECT id, user_id AS "userId", specialty, council_type AS "councilType",
+        `SELECT id, user_id AS "userId", specialty, specializations, council_type AS "councilType",
                 council_number AS "councilNumber", council_uf AS "councilUf",
                 verification_status AS "verificationStatus",
                 verification_evidence AS "verificationEvidence", active
@@ -283,6 +285,7 @@ export function createProfessionalsAndUsersRouter(db: AppDatabase): Router {
         user_id: string;
         full_name: string;
         specialty: string;
+        specializations: string | null;
         council_type: string;
         council_number: string;
         council_uf: string;
@@ -321,6 +324,8 @@ export function createProfessionalsAndUsersRouter(db: AppDatabase): Router {
 
       const nextName = d.fullName ?? current.full_name;
       const nextSpecialty = d.specialty ?? current.specialty;
+      const nextSpecializations =
+        d.specializations !== undefined ? (d.specializations?.trim() || null) : current.specializations;
       const nextCouncilType = d.councilType ?? current.council_type;
       const nextCouncilNumber = d.councilNumber ?? current.council_number;
       const nextCouncilUf = (d.councilUf ?? current.council_uf).toUpperCase();
@@ -367,7 +372,7 @@ export function createProfessionalsAndUsersRouter(db: AppDatabase): Router {
       await withTransaction(db, async (tx) => {
         await tx.execute(
           `UPDATE professionals
-           SET full_name = ?, specialty = ?, council_type = ?, council_number = ?, council_uf = ?,
+           SET full_name = ?, specialty = ?, specializations = ?, council_type = ?, council_number = ?, council_uf = ?,
                verification_status = ?, verification_evidence = ?,
                verified_at = COALESCE(?, verified_at),
                verified_by_user_id = COALESCE(?, verified_by_user_id),
@@ -376,6 +381,7 @@ export function createProfessionalsAndUsersRouter(db: AppDatabase): Router {
           [
             nextName,
             nextSpecialty,
+            nextSpecializations,
             nextCouncilType,
             nextCouncilNumber,
             nextCouncilUf,
@@ -619,16 +625,17 @@ export function createProfessionalsAndUsersRouter(db: AppDatabase): Router {
           ];
           await tx.execute(
             `INSERT INTO professionals (
-               id, tenant_id, user_id, full_name, specialty, council_type, council_number, council_uf,
+               id, tenant_id, user_id, full_name, specialty, specializations, council_type, council_number, council_uf,
                verification_status, verified_by_user_id, verified_at, verification_evidence,
                work_schedule_json, commission_rate_bps, active
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 6000, 1)`,
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 6000, 1)`,
             [
               `prof-${crypto.randomUUID().slice(0, 8)}`,
               tenantId,
               userId,
               d.name,
               resolvedProf.specialty,
+              d.specializations?.trim() || null,
               resolvedProf.councilType,
               resolvedProf.councilNumber,
               resolvedProf.councilUf,
@@ -801,12 +808,13 @@ export function createProfessionalsAndUsersRouter(db: AppDatabase): Router {
             if (resolvedRoleProf && resolvedRoleProf.ok) {
               await tx.execute(
                 `UPDATE professionals
-                 SET specialty = ?, council_type = ?, council_number = ?, council_uf = ?,
+                 SET specialty = ?, specializations = COALESCE(?, specializations), council_type = ?, council_number = ?, council_uf = ?,
                      verification_status = ?, verified_by_user_id = ?, verified_at = ?,
                      verification_evidence = ?, active = 1
                  WHERE id = ?`,
                 [
                   resolvedRoleProf.specialty,
+                  parsed.data.specializations !== undefined ? (parsed.data.specializations?.trim() || null) : null,
                   resolvedRoleProf.councilType,
                   resolvedRoleProf.councilNumber,
                   resolvedRoleProf.councilUf,
@@ -832,16 +840,17 @@ export function createProfessionalsAndUsersRouter(db: AppDatabase): Router {
             ];
             await tx.execute(
               `INSERT INTO professionals (
-                 id, tenant_id, user_id, full_name, specialty, council_type, council_number, council_uf,
+                 id, tenant_id, user_id, full_name, specialty, specializations, council_type, council_number, council_uf,
                  verification_status, verified_by_user_id, verified_at, verification_evidence,
                  work_schedule_json, commission_rate_bps, active
-               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 6000, 1)`,
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 6000, 1)`,
               [
                 `prof-${crypto.randomUUID().slice(0, 8)}`,
                 tenantId,
                 target.id,
                 target.name,
                 resolvedRoleProf.specialty,
+                parsed.data.specializations?.trim() || null,
                 resolvedRoleProf.councilType,
                 resolvedRoleProf.councilNumber,
                 resolvedRoleProf.councilUf,

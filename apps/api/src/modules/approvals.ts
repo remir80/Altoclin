@@ -83,6 +83,7 @@ export function createApprovalsRouter(db: AppDatabase, notifCfg?: NotificationRu
         birth_date: string | null;
         insurance_info: string | null;
         specialty: string | null;
+        specializations: string | null;
         council_type: string | null;
         council_number: string | null;
         council_uf: string | null;
@@ -183,16 +184,17 @@ export function createApprovalsRouter(db: AppDatabase, notifCfg?: NotificationRu
             ];
             await tx.execute(
               `INSERT INTO professionals (
-                 id, tenant_id, user_id, full_name, specialty, council_type, council_number, council_uf,
+                 id, tenant_id, user_id, full_name, specialty, specializations, council_type, council_number, council_uf,
                  verification_status, verified_by_user_id, verified_at, verification_evidence,
                  work_schedule_json, commission_rate_bps, active
-               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 6000, 1)`,
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 6000, 1)`,
               [
                 `prof-${crypto.randomUUID().slice(0, 8)}`,
                 reg.tenant_id,
                 reg.user_id,
                 reg.full_name,
                 reg.specialty || 'Multiprofissional',
+                reg.specializations?.trim() || null,
                 reg.council_type || 'OUTRO',
                 reg.council_number || 'N/A',
                 reg.council_uf || 'SP',

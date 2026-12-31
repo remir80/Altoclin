@@ -143,9 +143,10 @@ export function AuthPages({ onAuthenticated }: AuthPagesProps) {
   const [clinicInsurances, setClinicInsurances] = useState<Array<{ id: string; name: string }>>([]);
   const [clinicSpecialties, setClinicSpecialties] = useState<SpecialtyOption[]>([]);
   const [specialty, setSpecialty] = useState('');
+  const [specializations, setSpecializations] = useState('');
   const [councilType, setCouncilType] = useState<string>(CouncilType.CRP);
   const [councilNumber, setCouncilNumber] = useState('');
-  const [councilUf, setCouncilUf] = useState('SP');
+  const [councilUf, setCouncilUf] = useState('');
   const [regLoading, setRegLoading] = useState(false);
   const [regError, setRegError] = useState<string | null>(null);
   const [regFieldErrors, setRegFieldErrors] = useState<Record<string, string[]>>({});
@@ -251,7 +252,8 @@ export function AuthPages({ onAuthenticated }: AuthPagesProps) {
     password: 'Senha',
     birthDate: 'Data de nascimento',
     cpf: 'CPF',
-    specialty: 'Especialidade',
+    specialty: 'Área',
+    specializations: 'Especializações',
     councilType: 'Conselho profissional',
     councilNumber: 'Número de registro',
     councilUf: 'UF',
@@ -293,6 +295,7 @@ export function AuthPages({ onAuthenticated }: AuthPagesProps) {
         cpf: cpf || undefined,
         insuranceInfo: userType === 'PATIENT' ? insuranceInfo || 'Particular' : undefined,
         specialty: userType === 'PROFESSIONAL' ? specialty : undefined,
+        specializations: userType === 'PROFESSIONAL' ? specializations.trim() || undefined : undefined,
         councilType: userType === 'PROFESSIONAL' ? inferredCouncil : undefined,
         councilNumber: userType === 'PROFESSIONAL' ? councilNumber : undefined,
         councilUf: userType === 'PROFESSIONAL' ? councilUf : undefined,
@@ -740,6 +743,7 @@ export function AuthPages({ onAuthenticated }: AuthPagesProps) {
                     clinicName={clinics.find((c) => c.id === tenantId)?.fantasyName}
                     specialties={clinicSpecialties}
                     specialty={specialty}
+                    specializations={specializations}
                     councilType={councilType}
                     councilNumber={councilNumber}
                     councilUf={councilUf}
@@ -749,6 +753,7 @@ export function AuthPages({ onAuthenticated }: AuthPagesProps) {
                     onClearFieldError={clearFieldError}
                     onChange={(patch) => {
                       if (patch.specialty !== undefined) setSpecialty(patch.specialty);
+                      if (patch.specializations !== undefined) setSpecializations(patch.specializations);
                       if (patch.councilType !== undefined) setCouncilType(patch.councilType);
                       if (patch.councilNumber !== undefined) setCouncilNumber(patch.councilNumber);
                       if (patch.councilUf !== undefined) setCouncilUf(patch.councilUf);
