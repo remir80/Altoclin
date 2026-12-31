@@ -22,6 +22,8 @@ export interface AuthenticatedContext {
   mfaVerified: boolean;
   csrfToken: string;
   professionalId?: string | null;
+  professionalSpecialty?: string | null;
+  professionalCouncilType?: string | null;
   patientId?: string | null;
 }
 
@@ -193,8 +195,12 @@ export function authenticateSession(db: AppDatabase): RequestHandler {
       }
     }
 
-    const prof = await db.queryOne<{ id: string }>(
-      'SELECT id FROM professionals WHERE user_id = ?',
+    const prof = await db.queryOne<{
+      id: string;
+      specialty: string | null;
+      council_type: string | null;
+    }>(
+      'SELECT id, specialty, council_type FROM professionals WHERE user_id = ?',
       [row.user_id]
     );
     const pat = await db.queryOne<{ id: string }>(
@@ -212,6 +218,8 @@ export function authenticateSession(db: AppDatabase): RequestHandler {
       mfaVerified: Boolean(row.mfa_verified),
       csrfToken: row.csrf_token,
       professionalId: prof?.id ?? null,
+      professionalSpecialty: prof?.specialty ?? null,
+      professionalCouncilType: prof?.council_type ?? null,
       patientId: pat?.id ?? null,
     };
 

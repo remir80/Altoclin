@@ -88,6 +88,7 @@ function getNavForRole(role: UserRole): NavItem[] {
           children: [
             { id: 'documents-templates', label: 'Biblioteca e Validação' },
             { id: 'documents-issue', label: 'Emitir Administrativos' },
+            { id: 'documents-cids', label: 'Catálogo de CIDs' },
             { id: 'documents-verify', label: 'Verificar Integridade' },
           ],
         },
@@ -156,6 +157,7 @@ function getNavForRole(role: UserRole): NavItem[] {
           children: [
             { id: 'documents-templates', label: 'Biblioteca e Editor' },
             { id: 'documents-issue', label: 'Emitir e Assinar' },
+            { id: 'documents-cids', label: 'Catálogo de CIDs' },
             { id: 'documents-verify', label: 'Verificar Integridade' },
           ],
         },
@@ -571,7 +573,13 @@ export default function App() {
         {(user.activeRole === UserRole.CLINIC_MANAGER ||
           user.activeRole === UserRole.RECEPTION ||
           user.activeRole === UserRole.PROFESSIONAL) &&
-          ['documents-library', 'documents-templates', 'documents-issue', 'documents-verify'].includes(activeTab) && (
+          [
+            'documents-library',
+            'documents-templates',
+            'documents-issue',
+            'documents-verify',
+            ...(user.activeRole !== UserRole.RECEPTION ? ['documents-cids'] : []),
+          ].includes(activeTab) && (
             <DocumentLibraryView
               section={activeTab as DocumentLibrarySection}
               activeRole={user.activeRole}

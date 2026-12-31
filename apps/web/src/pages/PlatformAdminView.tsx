@@ -387,6 +387,24 @@ export function PlatformAdminView({ onToast }: { onToast: (msg: string, type?: '
   const [editLoading, setEditLoading] = useState(false);
   const [newManagerForm, setNewManagerForm] = useState({ name: '', email: '', phone: '', initialPassword: '' });
 
+  // Edit / delete clinic manager modals
+  const [editManagerTarget, setEditManagerTarget] = useState<{
+    clinicId: string;
+    userId: string;
+    name: string;
+    email: string;
+    phone: string;
+    status: string;
+  } | null>(null);
+  const [savingManager, setSavingManager] = useState(false);
+  const [deleteManagerTarget, setDeleteManagerTarget] = useState<{
+    clinicId: string;
+    userId: string;
+    name: string;
+    email: string;
+  } | null>(null);
+  const [deletingManager, setDeletingManager] = useState(false);
+
   // Credential display modal (one-time token / temporary password)
   const [credentialModal, setCredentialModal] = useState<{
     title: string;
@@ -666,6 +684,57 @@ export function PlatformAdminView({ onToast }: { onToast: (msg: string, type?: '
       refreshAll();
     } catch (err: unknown) {
       onToast(err instanceof Error ? err.message : 'Erro ao criar gestor.', 'error');
+    }
+  };
+
+  const handleSaveManager = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editManagerTarget) return;
+    setSavingManager(true);
+    try {
+      const res = await api.patch<{ message: string }>(
+        `/api/v1/platform/clinics/${editManagerTarget.clinicId}/managers/${editManagerTarget.userId}`,
+        {
+          name: editManagerTarget.name.trim(),
+          email: editManagerTarget.email.trim(),
+          phone: editManagerTarget.phone.trim() || null,
+          status: editManagerTarget.status,
+        }
+      );
+      onToast(res.message);
+      const clinicIdToRefresh = editManagerTarget.clinicId;
+      setEditManagerTarget(null);
+      if (editClinicId === clinicIdToRefresh) {
+        const detail = await api.get<ClinicDetailPayload>(`/api/v1/platform/clinics/${clinicIdToRefresh}`);
+        setEditDetail(detail);
+      }
+      refreshAll();
+    } catch (err: unknown) {
+      onToast(err instanceof Error ? err.message : 'Erro ao atualizar gestor.', 'error');
+    } finally {
+      setSavingManager(false);
+    }
+  };
+
+  const handleDeleteManager = async () => {
+    if (!deleteManagerTarget) return;
+    setDeletingManager(true);
+    try {
+      const res = await api.delete<{ message: string }>(
+        `/api/v1/platform/clinics/${deleteManagerTarget.clinicId}/managers/${deleteManagerTarget.userId}`
+      );
+      onToast(res.message);
+      const clinicIdToRefresh = deleteManagerTarget.clinicId;
+      setDeleteManagerTarget(null);
+      if (editClinicId === clinicIdToRefresh) {
+        const detail = await api.get<ClinicDetailPayload>(`/api/v1/platform/clinics/${clinicIdToRefresh}`);
+        setEditDetail(detail);
+      }
+      refreshAll();
+    } catch (err: unknown) {
+      onToast(err instanceof Error ? err.message : 'Erro ao excluir gestor.', 'error');
+    } finally {
+      setDeletingManager(false);
     }
   };
 
@@ -1591,6 +1660,44 @@ export function PlatformAdminView({ onToast }: { onToast: (msg: string, type?: '
                             >
                               <span>Senha</span>
                             </Button>
+                            {u.roles.includes(UserRole.CLINIC_MANAGER) &&
+                              !u.roles.includes(UserRole.PLATFORM_ADMIN) &&
+                              u.tenantId && (
+                                <>
+                                  <Button
+                                    variant="secondary"
+                                    size="sm"
+                                    onClick={() =>
+                                      setEditManagerTarget({
+                                        clinicId: u.tenantId!,
+                                        userId: u.id,
+                                        name: u.name,
+                                        email: u.email,
+                                        phone: u.phone || '',
+                                        status: u.status,
+                                      })
+                                    }
+                                    title="Editar gestor"
+                                  >
+                                    <Pencil className="w-3.5 h-3.5" />
+                                  </Button>
+                                  <Button
+                                    variant="danger"
+                                    size="sm"
+                                    onClick={() =>
+                                      setDeleteManagerTarget({
+                                        clinicId: u.tenantId!,
+                                        userId: u.id,
+                                        name: u.name,
+                                        email: u.email,
+                                      })
+                                    }
+                                    title="Excluir gestor"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </Button>
+                                </>
+                              )}
                             {u.status === 'ACTIVE' ? (
                               !u.roles.includes(UserRole.PLATFORM_ADMIN) && (
                                 <Button
@@ -2500,6 +2607,42 @@ export function PlatformAdminView({ onToast }: { onToast: (msg: string, type?: '
                                 <KeyRound className="w-3.5 h-3.5" />
                                 <span>Token</span>
                               </Button>
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                onClick={() =>
+                                  editClinicId &&
+                                  setEditManagerTarget({
+                                    clinicId: editClinicId,
+                                    userId: m.id,
+                                    name: m.name,
+                                    email: m.email,
+                                    phone: m.phone || '',
+                                    status: m.status,
+                                  })
+                                }
+                                title="Editar gestor"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                                <span>Editar</span>
+                              </Button>
+                              <Button
+                                variant="danger"
+                                size="sm"
+                                onClick={() =>
+                                  editClinicId &&
+                                  setDeleteManagerTarget({
+                                    clinicId: editClinicId,
+                                    userId: m.id,
+                                    name: m.name,
+                                    email: m.email,
+                                  })
+                                }
+                                title="Excluir gestor"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>Excluir</span>
+                              </Button>
                             </div>
                           </div>
                         ))}
@@ -2700,6 +2843,109 @@ export function PlatformAdminView({ onToast }: { onToast: (msg: string, type?: '
             <Button type="button" variant="danger" onClick={handleDeleteClinic} disabled={deleting}>
               <Trash2 className="w-3.5 h-3.5" />
               <span>{deleting ? 'Excluindo...' : 'Excluir clínica'}</span>
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Edit Clinic Manager Modal */}
+      <Modal
+        open={Boolean(editManagerTarget)}
+        onClose={() => !savingManager && setEditManagerTarget(null)}
+        title="Editar gestor"
+        subtitle={editManagerTarget ? editManagerTarget.email : ''}
+        maxWidth="sm"
+      >
+        {editManagerTarget && (
+          <form onSubmit={handleSaveManager} className="space-y-4">
+            <FormField label="Nome completo" required>
+              <input
+                type="text"
+                required
+                minLength={3}
+                value={editManagerTarget.name}
+                onChange={(e) => setEditManagerTarget({ ...editManagerTarget, name: e.target.value })}
+                className={inputClassName}
+              />
+            </FormField>
+            <FormField label="E-mail" required>
+              <input
+                type="email"
+                required
+                value={editManagerTarget.email}
+                onChange={(e) => setEditManagerTarget({ ...editManagerTarget, email: e.target.value })}
+                className={inputClassName}
+              />
+            </FormField>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <FormField label="Telefone (opcional)">
+                <input
+                  type="text"
+                  value={editManagerTarget.phone}
+                  onChange={(e) => setEditManagerTarget({ ...editManagerTarget, phone: e.target.value })}
+                  className={inputClassName}
+                />
+              </FormField>
+              <FormField label="Status">
+                <select
+                  value={editManagerTarget.status}
+                  onChange={(e) => setEditManagerTarget({ ...editManagerTarget, status: e.target.value })}
+                  className={inputClassName}
+                >
+                  <option value="ACTIVE">Ativo</option>
+                  <option value="SUSPENDED">Suspenso</option>
+                  <option value="PENDING_APPROVAL">Pendente</option>
+                </select>
+              </FormField>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => setEditManagerTarget(null)}
+                disabled={savingManager}
+              >
+                Cancelar
+              </Button>
+              <Button type="submit" disabled={savingManager}>
+                {savingManager ? 'Salvando...' : 'Salvar alterações'}
+              </Button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      {/* Delete Clinic Manager Confirmation Modal */}
+      <Modal
+        open={Boolean(deleteManagerTarget)}
+        onClose={() => !deletingManager && setDeleteManagerTarget(null)}
+        title="Excluir gestor"
+        subtitle={
+          deleteManagerTarget ? `${deleteManagerTarget.name} · ${deleteManagerTarget.email}` : ''
+        }
+        maxWidth="sm"
+      >
+        <div className="space-y-4">
+          <p className="text-xs text-[#26332E] leading-relaxed">
+            Se este usuário possuir apenas o perfil de <strong>Gestor da Clínica</strong>, a conta será excluída permanentemente. Caso possua outros papéis na clínica, apenas o papel de gestor será removido.
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setDeleteManagerTarget(null)}
+              disabled={deletingManager}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              onClick={handleDeleteManager}
+              disabled={deletingManager}
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>{deletingManager ? 'Excluindo...' : 'Excluir gestor'}</span>
             </Button>
           </div>
         </div>

@@ -808,6 +808,210 @@ export function createTenantsRouter(db: AppDatabase): Router {
     })
   );
 
+  // Platform Admin: editar dados de um gestor vinculado à clínica
+  router.patch(
+    '/platform/clinics/:clinicId/managers/:userId',
+    requirePermission(db, 'platform:tenants:manage'),
+    asyncRoute(async (req: AuthedRequest, res) => {
+      const { clinicId, userId } = req.params;
+      const clinic = await db.queryOne<{ id: string; fantasy_name: string }>(
+        'SELECT id, fantasy_name FROM clinics WHERE id = ?',
+        [clinicId]
+      );
+      if (!clinic) return res.status(404).json({ error: 'Clínica não encontrada.' });
+
+      const manager = await db.queryOne<{
+        id: string;
+        name: string;
+        email: string;
+        phone: string | null;
+        status: string;
+      }>(
+        `SELECT u.id, u.name, u.email, u.phone, u.status
+         FROM users u
+         INNER JOIN user_roles ur ON ur.user_id = u.id
+         WHERE u.id = ? AND u.tenant_id = ? AND ur.role = ?`,
+        [userId, clinicId, UserRole.CLINIC_MANAGER]
+      );
+      if (!manager) return res.status(404).json({ error: 'Gestor não encontrado nesta clínica.' });
+
+      const isPlatformAdmin = await db.queryOne<{ id: string }>(
+        'SELECT id FROM user_roles WHERE user_id = ? AND role = ?',
+        [userId, UserRole.PLATFORM_ADMIN]
+      );
+      if (isPlatformAdmin) {
+        return res.status(403).json({ error: 'Não é permitido alterar uma conta de Administrador da Plataforma por esta área.' });
+      }
+
+      const name = req.body?.name !== undefined ? String(req.body.name).trim() : manager.name;
+      const email = req.body?.email !== undefined ? String(req.body.email).trim().toLowerCase() : manager.email;
+      const phone = req.body?.phone !== undefined ? (String(req.body.phone).trim() || null) : manager.phone;
+      const allowedStatuses = new Set<string>([
+        AccountStatus.ACTIVE,
+        AccountStatus.SUSPENDED,
+        AccountStatus.PENDING_APPROVAL,
+      ]);
+      const nextStatus = req.body?.status !== undefined ? String(req.body.status).trim() : manager.status;
+
+      if (name.length < 3 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return res.status(400).json({ error: 'Informe nome completo (mín. 3 letras) e e-mail válido.' });
+      }
+      if (!allowedStatuses.has(nextStatus)) {
+        return res.status(400).json({ error: 'Status de conta inválido.' });
+      }
+
+      const emailConflict = await db.queryOne<{ id: string }>(
+        'SELECT id FROM users WHERE LOWER(email) = ? AND id <> ?',
+        [email, userId]
+      );
+      if (emailConflict) {
+        return res.status(409).json({ error: 'Já existe outro usuário cadastrado com este e-mail.' });
+      }
+
+      const nowIso = new Date().toISOString();
+      await withTransaction(db, async (tx) => {
+        if (nextStatus === AccountStatus.ACTIVE) {
+          await tx.execute(
+            `UPDATE users
+             SET name = ?, email = ?, phone = ?, status = ?, failed_login_attempts = 0, locked_until = NULL
+             WHERE id = ? AND tenant_id = ?`,
+            [name, email, phone, nextStatus, userId, clinicId]
+          );
+        } else {
+          await tx.execute(
+            `UPDATE users
+             SET name = ?, email = ?, phone = ?, status = ?
+             WHERE id = ? AND tenant_id = ?`,
+            [name, email, phone, nextStatus, userId, clinicId]
+          );
+        }
+
+        if (nextStatus === AccountStatus.SUSPENDED) {
+          await tx.execute('UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL', [
+            nowIso,
+            userId,
+          ]);
+        }
+
+        await recordAudit(tx, {
+          tenantId: clinicId,
+          actorUserId: req.auth!.userId,
+          actorRole: req.auth!.activeRole,
+          action: 'CLINIC_MANAGER_UPDATED_BY_PLATFORM',
+          resourceType: 'USER',
+          resourceId: userId,
+          outcome: 'ALLOWED',
+          details: {
+            clinicName: clinic.fantasy_name,
+            previousEmail: manager.email,
+            email,
+            previousStatus: manager.status,
+            status: nextStatus,
+          },
+        });
+      });
+
+      res.json({
+        message: 'Gestor atualizado com sucesso.',
+        manager: { id: userId, name, email, phone, status: nextStatus },
+      });
+    })
+  );
+
+  // Platform Admin: excluir gestor vinculado à clínica (ou remover apenas o papel se possuir outros perfis)
+  router.delete(
+    '/platform/clinics/:clinicId/managers/:userId',
+    requirePermission(db, 'platform:tenants:manage'),
+    asyncRoute(async (req: AuthedRequest, res) => {
+      const { clinicId, userId } = req.params;
+      if (userId === req.auth!.userId) {
+        return res.status(403).json({ error: 'Você não pode excluir sua própria conta.' });
+      }
+
+      const clinic = await db.queryOne<{ id: string; fantasy_name: string }>(
+        'SELECT id, fantasy_name FROM clinics WHERE id = ?',
+        [clinicId]
+      );
+      if (!clinic) return res.status(404).json({ error: 'Clínica não encontrada.' });
+
+      const manager = await db.queryOne<{ id: string; name: string; email: string }>(
+        `SELECT u.id, u.name, u.email
+         FROM users u
+         INNER JOIN user_roles ur ON ur.user_id = u.id
+         WHERE u.id = ? AND u.tenant_id = ? AND ur.role = ?`,
+        [userId, clinicId, UserRole.CLINIC_MANAGER]
+      );
+      if (!manager) return res.status(404).json({ error: 'Gestor não encontrado nesta clínica.' });
+
+      const allRoles = await db.queryAll<{ role: string }>(
+        'SELECT role FROM user_roles WHERE user_id = ?',
+        [userId]
+      );
+      if (allRoles.some((r) => r.role === UserRole.PLATFORM_ADMIN)) {
+        return res.status(403).json({ error: 'Não é permitido excluir uma conta de Administrador da Plataforma.' });
+      }
+
+      const otherRoles = allRoles.filter((r) => r.role !== UserRole.CLINIC_MANAGER);
+      const profRow = await db.queryOne<{ id: string }>(
+        'SELECT id FROM professionals WHERE user_id = ?',
+        [userId]
+      );
+      const nowIso = new Date().toISOString();
+      const onlyRemoveRole = otherRoles.length > 0 || Boolean(profRow);
+
+      await withTransaction(db, async (tx) => {
+        if (onlyRemoveRole) {
+          await tx.execute('DELETE FROM user_roles WHERE user_id = ? AND role = ?', [
+            userId,
+            UserRole.CLINIC_MANAGER,
+          ]);
+          await tx.execute(
+            'UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND active_role = ? AND revoked_at IS NULL',
+            [nowIso, userId, UserRole.CLINIC_MANAGER]
+          );
+        } else {
+          await tx.execute('DELETE FROM notification_dispatches WHERE user_id = ?', [userId]);
+          await tx.execute('DELETE FROM notification_preferences WHERE user_id = ?', [userId]);
+          await tx.execute('DELETE FROM mobile_devices WHERE user_id = ?', [userId]);
+          await tx.execute('DELETE FROM notifications WHERE user_id = ?', [userId]);
+          await tx.execute('DELETE FROM extraordinary_access_requests WHERE requester_user_id = ?', [userId]);
+          await tx.execute('DELETE FROM self_registrations WHERE user_id = ?', [userId]);
+          await tx.execute('UPDATE patients SET user_id = NULL WHERE user_id = ?', [userId]);
+          await tx.execute('DELETE FROM sessions WHERE user_id = ?', [userId]);
+          await tx.execute('DELETE FROM password_reset_tokens WHERE user_id = ?', [userId]);
+          await tx.execute('DELETE FROM email_verification_tokens WHERE user_id = ?', [userId]);
+          await tx.execute('DELETE FROM user_roles WHERE user_id = ?', [userId]);
+          await tx.execute('DELETE FROM users WHERE id = ?', [userId]);
+        }
+
+        await recordAudit(tx, {
+          tenantId: clinicId,
+          actorUserId: req.auth!.userId,
+          actorRole: req.auth!.activeRole,
+          action: onlyRemoveRole
+            ? 'CLINIC_MANAGER_ROLE_REMOVED_BY_PLATFORM'
+            : 'CLINIC_MANAGER_DELETED_BY_PLATFORM',
+          resourceType: 'USER',
+          resourceId: userId,
+          outcome: 'ALLOWED',
+          details: {
+            clinicName: clinic.fantasy_name,
+            name: manager.name,
+            email: manager.email,
+            mode: onlyRemoveRole ? 'ROLE_REMOVED' : 'USER_DELETED',
+          },
+        });
+      });
+
+      res.json({
+        message: onlyRemoveRole
+          ? `Papel de gestor removido de "${manager.name}". Os demais perfis vinculados foram preservados.`
+          : `Gestor "${manager.name}" excluído com sucesso.`,
+        mode: onlyRemoveRole ? 'ROLE_REMOVED' : 'USER_DELETED',
+      });
+    })
+  );
+
   // Platform Admin: estatísticas agregadas não clínicas da plataforma
   router.get(
     '/platform/stats',

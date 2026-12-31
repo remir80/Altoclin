@@ -5,7 +5,11 @@ import { withTransaction } from '../db/database.ts';
 import type { PrivateFileStorage } from '../lib/storage.ts';
 import { recordAudit } from '../lib/audit.ts';
 import { verifyPassword, verifyTotpCode } from '../lib/crypto.ts';
-import { ensureStandardDocumentTemplatesForTenant } from '../lib/document-catalog.ts';
+import {
+  ensureStandardDocumentTemplatesForTenant,
+  isSpecialtyAccessibleToProfessional,
+} from '../lib/document-catalog.ts';
+import { searchCidCatalog } from '../lib/cid-catalog.ts';
 import { generateDocumentPdf, stripHtmlToPlainText } from '../lib/pdf-generator.ts';
 import {
   computeCanonicalDocumentHash,
@@ -328,15 +332,31 @@ function canReadTemplate(
     );
   }
   if (auth.activeRole === UserRole.PROFESSIONAL) {
-    if (
-      tpl.visibility === DocumentTemplateVisibility.PLATFORM ||
-      tpl.visibility === DocumentTemplateVisibility.CLINIC ||
-      tpl.ownerUserId === auth.userId
-    ) {
+    if (tpl.ownerUserId === auth.userId) {
       return true;
     }
     if (tpl.visibility === DocumentTemplateVisibility.TEAM) {
-      return tpl.sharedWithUserIds.length === 0 || tpl.sharedWithUserIds.includes(auth.userId);
+      if (tpl.sharedWithUserIds.includes(auth.userId)) {
+        return true;
+      }
+      return (
+        tpl.sharedWithUserIds.length === 0 &&
+        isSpecialtyAccessibleToProfessional(
+          tpl.specialty,
+          auth.professionalSpecialty,
+          auth.professionalCouncilType
+        )
+      );
+    }
+    if (
+      tpl.visibility === DocumentTemplateVisibility.PLATFORM ||
+      tpl.visibility === DocumentTemplateVisibility.CLINIC
+    ) {
+      return isSpecialtyAccessibleToProfessional(
+        tpl.specialty,
+        auth.professionalSpecialty,
+        auth.professionalCouncilType
+      );
     }
     return false;
   }
@@ -609,12 +629,45 @@ export function createDocumentLibraryRouter(
         appointments,
         teamProfessionals,
         specialties: specialties.map((s) => s.name),
+        professionalSpecialty: auth.professionalSpecialty ?? null,
+        professionalCouncilType: auth.professionalCouncilType ?? null,
         dynamicFields: DOCUMENT_DYNAMIC_FIELDS,
         qualifiedSignatureProvider: {
           configured: qualifiedProvider.configured,
           providerName: qualifiedProvider.providerName,
         },
         aiConfigured: Boolean(process.env.GEMINI_API_KEY || options.documentAiService),
+      });
+    })
+  );
+
+  // -----------------------------------------------------------------------
+  // 1B. CATÁLOGO DE CIDs (CID-10 & CID-11)
+  // -----------------------------------------------------------------------
+  router.get(
+    '/cids',
+    requirePermission(db, 'documents:library:read'),
+    asyncRoute(async (req: AuthedRequest, res) => {
+      const auth = req.auth!;
+      if (auth.activeRole === UserRole.RECEPTION) {
+        return res.status(403).json({
+          error: 'O catálogo de códigos CID é restrito a profissionais de saúde e gestores clínicos.',
+          code: 'CID_CATALOG_FORBIDDEN',
+        });
+      }
+
+      const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 120) : '';
+      const chapter = typeof req.query.chapter === 'string' ? req.query.chapter.slice(0, 10) : '';
+      const specialty = typeof req.query.specialty === 'string' ? req.query.specialty.slice(0, 80) : '';
+      const versionRaw = typeof req.query.version === 'string' ? req.query.version.toUpperCase() : 'ALL';
+      const version: 'ALL' | 'CID-10' | 'CID-11' =
+        versionRaw === 'CID-10' || versionRaw === 'CID-11' ? versionRaw : 'ALL';
+
+      const result = searchCidCatalog({ q, chapter, specialty, version });
+      res.json({
+        ...result,
+        professionalSpecialty: auth.professionalSpecialty ?? null,
+        professionalCouncilType: auth.professionalCouncilType ?? null,
       });
     })
   );

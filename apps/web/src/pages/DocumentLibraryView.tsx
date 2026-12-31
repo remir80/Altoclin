@@ -57,6 +57,7 @@ export type DocumentLibrarySection =
   | 'documents-library'
   | 'documents-templates'
   | 'documents-issue'
+  | 'documents-cids'
   | 'documents-verify';
 
 interface PatientOption {
@@ -90,11 +91,61 @@ interface ContextResponse {
   appointments: AppointmentOption[];
   teamProfessionals: TeamProfOption[];
   specialties: string[];
+  professionalSpecialty?: string | null;
+  professionalCouncilType?: string | null;
   qualifiedSignatureProvider: {
     configured: boolean;
     providerName: string;
   };
   aiConfigured: boolean;
+}
+
+interface CidEntryItem {
+  code: string;
+  cid11Code?: string;
+  description: string;
+  chapterCode: string;
+  chapterTitle: string;
+  specialties: string[];
+  keywords: string[];
+}
+
+interface CidChapterItem {
+  code: string;
+  title: string;
+  count: number;
+}
+
+interface CidCatalogResponse {
+  items: CidEntryItem[];
+  chapters: CidChapterItem[];
+  total: number;
+  professionalSpecialty?: string | null;
+  professionalCouncilType?: string | null;
+}
+
+const CID_SPECIALTY_OPTIONS = [
+  'Psicologia',
+  'Psiquiatria',
+  'Medicina',
+  'Nutrição',
+  'Fisioterapia',
+  'Fonoaudiologia',
+  'Terapia Ocupacional',
+  'Enfermagem',
+  'Odontologia',
+  'Psicopedagogia',
+  'Serviço Social',
+  'Educação Física',
+];
+
+function escapeHtmlText(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 interface VerificationResult {
@@ -148,7 +199,7 @@ export function DocumentLibraryView({
   onNavigate,
   onToast,
 }: DocumentLibraryViewProps) {
-  const effectiveSection: 'documents-templates' | 'documents-issue' | 'documents-verify' =
+  const effectiveSection: 'documents-templates' | 'documents-issue' | 'documents-cids' | 'documents-verify' =
     section === 'documents-library' ? 'documents-templates' : section;
 
   const [loading, setLoading] = useState(true);
@@ -159,8 +210,20 @@ export function DocumentLibraryView({
   // Library Filters
   const [libraryFilter, setLibraryFilter] = useState<'ALL' | 'STANDARD' | 'CUSTOM'>('ALL');
   const [categoryFilter, setCategoryFilter] = useState<string>('');
+  const [specialtyFilter, setSpecialtyFilter] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<string>('');
   const [searchFilter, setSearchFilter] = useState('');
+
+  // CID-10 & CID-11 Catalog State
+  const [cidQuery, setCidQuery] = useState('');
+  const [cidChapter, setCidChapter] = useState('');
+  const [cidSpecialty, setCidSpecialty] = useState('');
+  const [cidVersion, setCidVersion] = useState<'ALL' | 'CID-10' | 'CID-11'>('ALL');
+  const [cidLoading, setCidLoading] = useState(false);
+  const [cidItems, setCidItems] = useState<CidEntryItem[]>([]);
+  const [cidChapters, setCidChapters] = useState<CidChapterItem[]>([]);
+  const [cidTotal, setCidTotal] = useState(0);
+  const [copiedCidCode, setCopiedCidCode] = useState<string | null>(null);
 
   // Template Editor State
   const [editingTemplate, setEditingTemplate] = useState<DocumentTemplateDTO | null>(null);
@@ -247,9 +310,48 @@ export function DocumentLibraryView({
     }
   };
 
+  const loadCids = async (opts?: {
+    q?: string;
+    chapter?: string;
+    specialty?: string;
+    version?: 'ALL' | 'CID-10' | 'CID-11';
+  }) => {
+    if (activeRole === UserRole.RECEPTION) return;
+    setCidLoading(true);
+    try {
+      const params = new URLSearchParams();
+      const q = opts?.q ?? cidQuery;
+      const chapter = opts?.chapter ?? cidChapter;
+      const specialty = opts?.specialty ?? cidSpecialty;
+      const version = opts?.version ?? cidVersion;
+      if (q.trim()) params.set('q', q.trim());
+      if (chapter) params.set('chapter', chapter);
+      if (specialty) params.set('specialty', specialty);
+      if (version && version !== 'ALL') params.set('version', version);
+      const res = await api.get<CidCatalogResponse>(
+        `/api/v1/document-library/cids${params.toString() ? `?${params.toString()}` : ''}`
+      );
+      setCidItems(res.items);
+      setCidChapters(res.chapters);
+      setCidTotal(res.total);
+    } catch (err: unknown) {
+      onToast(err instanceof Error ? err.message : 'Erro ao consultar catálogo de CIDs.', 'error');
+    } finally {
+      setCidLoading(false);
+    }
+  };
+
   useEffect(() => {
     loadAll();
   }, [effectiveSection]);
+
+  useEffect(() => {
+    if (effectiveSection !== 'documents-cids' || activeRole === UserRole.RECEPTION) return;
+    const timer = window.setTimeout(() => {
+      loadCids();
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [effectiveSection, cidQuery, cidChapter, cidSpecialty, cidVersion, activeRole]);
 
   useEffect(() => {
     if (initialIssueContext?.patientId) {
@@ -286,10 +388,19 @@ export function DocumentLibraryView({
     };
   }, [tplForm, tplDirty, editingTemplate?.id]);
 
+  const availableTemplateSpecialties = useMemo(() => {
+    const set = new Set<string>();
+    templates.forEach((t) => {
+      if (t.specialty) set.add(t.specialty);
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  }, [templates]);
+
   const filteredTemplates = useMemo(() => {
     return templates.filter((t) => {
       if (libraryFilter !== 'ALL' && t.libraryType !== libraryFilter) return false;
       if (categoryFilter && t.category !== categoryFilter) return false;
+      if (specialtyFilter && t.specialty !== specialtyFilter) return false;
       if (statusFilter && t.status !== statusFilter) return false;
       if (searchFilter.trim()) {
         const q = searchFilter.trim().toLowerCase();
@@ -950,7 +1061,7 @@ export function DocumentLibraryView({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-[#EEF3F0]">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-[#EEF3F0]">
             <div className="relative">
               <Search className="w-4 h-4 text-[#68756F] absolute left-3 top-1/2 -translate-y-1/2" />
               <input
@@ -974,6 +1085,18 @@ export function DocumentLibraryView({
               ))}
             </select>
             <select
+              value={specialtyFilter}
+              onChange={(e) => setSpecialtyFilter(e.target.value)}
+              className={inputClassName}
+            >
+              <option value="">Todas as competências disponíveis</option>
+              {availableTemplateSpecialties.map((spec) => (
+                <option key={spec} value={spec}>
+                  {spec}
+                </option>
+              ))}
+            </select>
+            <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
               className={inputClassName}
@@ -988,6 +1111,17 @@ export function DocumentLibraryView({
           {isReception && (
             <div className="p-3.5 rounded-xl bg-[#F8FAF9] border border-[#DCE5E0] text-xs text-[#26332E]">
               <strong>Escopo de Recepção / Secretaria:</strong> apenas modelos administrativos institucionais publicados ficam disponíveis para preparação. Modelos clínicos são restritos aos profissionais de saúde.
+            </div>
+          )}
+
+          {activeRole === UserRole.PROFESSIONAL && context?.professionalSpecialty && (
+            <div className="p-3.5 rounded-xl bg-[#F8FAF9] border border-[#DCE5E0] text-xs text-[#26332E]">
+              <strong>Escopo por competência:</strong> exibindo documentos comuns a todos os profissionais e modelos exclusivos de{' '}
+              <strong>
+                {context.professionalSpecialty}
+                {context.professionalCouncilType ? ` (${context.professionalCouncilType})` : ''}
+              </strong>
+              . Modelos de outras especialidades permanecem ocultos automaticamente.
             </div>
           )}
         </div>
@@ -1697,6 +1831,213 @@ export function DocumentLibraryView({
             </form>
           )}
         </Modal>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // SUB-VIEW 2B: CATÁLOGO DE CIDs (CID-10 & CID-11)
+  // =========================================================================
+  if (effectiveSection === 'documents-cids') {
+    const handleCopyCid = async (entry: CidEntryItem) => {
+      const formatted = entry.cid11Code
+        ? `CID-10 ${entry.code} (CID-11 ${entry.cid11Code}) — ${entry.description}`
+        : `CID-10 ${entry.code} — ${entry.description}`;
+      try {
+        await navigator.clipboard.writeText(formatted);
+        setCopiedCidCode(entry.code);
+        onToast(`Copiado: ${entry.code}`, 'success');
+        window.setTimeout(() => setCopiedCidCode(null), 1800);
+      } catch {
+        onToast('Não foi possível copiar automaticamente. Selecione o texto da linha.', 'error');
+      }
+    };
+
+    const handleInsertCidInDocument = (entry: CidEntryItem) => {
+      const cidText = entry.cid11Code
+        ? `CID-10 ${entry.code} (CID-11 ${entry.cid11Code}) — ${entry.description}`
+        : `CID-10 ${entry.code} — ${entry.description}`;
+      const block = `<p><strong>CID (autorizado pelo paciente):</strong> ${escapeHtmlText(cidText)}</p>`;
+      setIssueHtml((prev) => `${prev}\n${block}`);
+      onToast(`${entry.code} inserido no rascunho de emissão.`, 'success');
+      onNavigate('documents-issue');
+    };
+
+    return (
+      <div className="space-y-5">
+        <div className="bg-white rounded-2xl border border-[#E3EAE6] p-5 space-y-4">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-bold text-[#134E52]">Catálogo de CIDs (CID-10 e CID-11)</h2>
+              <p className="text-xs text-[#68756F]">
+                Consulta rápida por código, descrição, capítulo ou especialidade. Exibindo{' '}
+                <span className="font-semibold text-[#134E52] tabular-nums">{cidItems.length}</span> de{' '}
+                <span className="tabular-nums">{cidTotal}</span> códigos indexados.
+              </p>
+            </div>
+            <div className="flex items-center gap-1 p-1 bg-[#F3F6F5] rounded-xl self-start lg:self-auto">
+              {(['ALL', 'CID-10', 'CID-11'] as const).map((ver) => (
+                <button
+                  key={ver}
+                  type="button"
+                  onClick={() => setCidVersion(ver)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                    cidVersion === ver
+                      ? 'bg-white text-[#134E52] shadow-xs'
+                      : 'text-[#5B6962] hover:text-[#134E52]'
+                  }`}
+                >
+                  {ver === 'ALL' ? 'Todos' : ver}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-3 pt-2 border-t border-[#EEF3F0]">
+            <div className="relative md:col-span-5">
+              <Search className="w-4 h-4 text-[#68756F] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                placeholder="Buscar por código (ex.: F41.1, Z73.0), termo ou sinônimo..."
+                value={cidQuery}
+                onChange={(e) => setCidQuery(e.target.value)}
+                className={`${inputClassName} pl-9`}
+              />
+            </div>
+            <div className="md:col-span-4">
+              <select
+                value={cidChapter}
+                onChange={(e) => setCidChapter(e.target.value)}
+                className={inputClassName}
+              >
+                <option value="">Todos os capítulos (I–XXI)</option>
+                {cidChapters.map((ch) => (
+                  <option key={ch.code} value={ch.code}>
+                    {ch.title} ({ch.count})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="md:col-span-3">
+              <select
+                value={cidSpecialty}
+                onChange={(e) => setCidSpecialty(e.target.value)}
+                className={inputClassName}
+              >
+                <option value="">Todas as especialidades</option>
+                {CID_SPECIALTY_OPTIONS.map((spec) => (
+                  <option key={spec} value={spec}>
+                    {spec}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#5B6962]">
+            <span>
+              Sigilo (LGPD e conselhos de classe): registre o código CID em documentos entregues a terceiros apenas com solicitação ou autorização expressa do(a) paciente.
+            </span>
+            <div className="flex items-center gap-2">
+              {activeRole === UserRole.PROFESSIONAL && context?.professionalSpecialty && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCidSpecialty((curr) =>
+                      curr === context.professionalSpecialty ? '' : context.professionalSpecialty || ''
+                    )
+                  }
+                  className="text-[#134E52] font-semibold hover:underline cursor-pointer whitespace-nowrap"
+                >
+                  {cidSpecialty === context.professionalSpecialty
+                    ? 'Ver todas as especialidades'
+                    : `Filtrar por ${context.professionalSpecialty}`}
+                </button>
+              )}
+              {(cidQuery || cidChapter || cidSpecialty || cidVersion !== 'ALL') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCidQuery('');
+                    setCidChapter('');
+                    setCidSpecialty('');
+                    setCidVersion('ALL');
+                  }}
+                  className="text-[#68756F] hover:text-[#134E52] hover:underline cursor-pointer whitespace-nowrap"
+                >
+                  Limpar filtros
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-[#E3EAE6] overflow-hidden">
+          {cidLoading && cidItems.length === 0 ? (
+            <div className="p-5">
+              <TableSkeleton rows={6} cols={4} />
+            </div>
+          ) : cidItems.length === 0 ? (
+            <EmptyState
+              icon={<FileText className="w-5 h-5" />}
+              title="Nenhum código CID encontrado"
+              description="Tente buscar por outro código, descrição ou remova os filtros de capítulo e especialidade."
+            />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-[#E3EAE6] bg-[#F8FAF9] text-[11px] font-semibold uppercase tracking-wide text-[#5B6962]">
+                    <th className="py-3 px-4 w-28">CID-10</th>
+                    <th className="py-3 px-4 w-28">CID-11</th>
+                    <th className="py-3 px-4">Descrição e Capítulo</th>
+                    <th className="py-3 px-4 hidden lg:table-cell">Especialidades</th>
+                    <th className="py-3 px-4 text-right w-48">Ações</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#EEF3F0] text-sm text-[#26332E]">
+                  {cidItems.map((entry) => (
+                    <tr key={entry.code} className="hover:bg-[#F8FAF9] transition-colors">
+                      <td className="py-3 px-4 font-mono font-bold text-[#134E52] tabular-nums whitespace-nowrap align-top">
+                        {entry.code}
+                      </td>
+                      <td className="py-3 px-4 font-mono text-xs text-[#5B6962] tabular-nums whitespace-nowrap align-top">
+                        {entry.cid11Code || '—'}
+                      </td>
+                      <td className="py-3 px-4 align-top">
+                        <p className="font-medium text-[#1F2C27]">{entry.description}</p>
+                        <p className="text-xs text-[#68756F] mt-0.5">{entry.chapterTitle}</p>
+                      </td>
+                      <td className="py-3 px-4 text-xs text-[#5B6962] hidden lg:table-cell align-top">
+                        {entry.specialties.join(' · ')}
+                      </td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap align-top">
+                        <div className="inline-flex items-center gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => handleCopyCid(entry)}
+                          >
+                            <Copy className="w-3.5 h-3.5" />
+                            <span>{copiedCidCode === entry.code ? 'Copiado' : 'Copiar'}</span>
+                          </Button>
+                          {activeRole === UserRole.PROFESSIONAL && (
+                            <Button
+                              size="sm"
+                              onClick={() => handleInsertCidInDocument(entry)}
+                            >
+                              <span>Usar</span>
+                            </Button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
       </div>
     );
   }
